@@ -77,6 +77,15 @@ bool sistemaBloqueado = false;
 // Buffer para leer lo que llega por Bluetooth desde el celular
 String comandoBluetooth = "";
 
+// Función unificada para que el LCD 16x2 visualice SIEMPRE 'BANCO INACAP' en la fila 0
+void mostrarLcd(String linea2) {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(F("  BANCO INACAP  "));
+  lcd.setCursor(0, 1);
+  lcd.print(linea2);
+}
+
 void setup() {
   // Iniciamos la comunicación serial para depurar en el PC y con el Bluetooth
   Serial.begin(9600);
@@ -132,15 +141,10 @@ void loop() {
       BTSerial.print(F("SENS:RFID:DETECTED:"));
       BTSerial.println(uidTarjetaActual);
 
-      // Mostramos en la pantalla LCD física
-      lcd.clear();
-      lcd.print("Tarjeta Valida");
-      lcd.setCursor(0, 1);
-      lcd.print("Ingrese Clave:");
-
+      // Mostramos en la pantalla LCD física manteniendo siempre BANCO INACAP en fila 0
+      mostrarLcd("Tarjeta Valida  ");
       delay(1200);
-      lcd.clear();
-      lcd.print("PIN: ");
+      mostrarLcd("PIN:            ");
 
       rfid.PICC_HaltA();
       rfid.PCD_StopCrypto1();
@@ -191,19 +195,12 @@ void ejecutarOrdenBluetooth(String trama) {
   // Orden: Abrir compuerta (180°) por retiro, ingreso de usuario o conexión de la app
   if (cmd == "SERVO_OPEN" || cmd == "USER_LOGIN" || cmd == "SERVO_CONNECT") {
     Serial.println(F("Movimiento de servomotor activado (180 grados)..."));
-    lcd.clear();
     if (cmd == "USER_LOGIN") {
-      lcd.print("Usuario Valido");
-      lcd.setCursor(0, 1);
-      lcd.print("Acceso Concedido");
+      mostrarLcd("Usuario Valido  ");
     } else if (cmd == "SERVO_CONNECT") {
-      lcd.print("App Conectada");
-      lcd.setCursor(0, 1);
-      lcd.print("Servo Activo");
+      mostrarLcd("App Conectada   ");
     } else {
-      lcd.print("Dispensando...");
-      lcd.setCursor(0, 1);
-      lcd.print("Retire su dinero");
+      mostrarLcd("Dispensando...  ");
     }
 
     miServo.write(POS_DERECHA); // Giro a 180°
@@ -218,20 +215,19 @@ void ejecutarOrdenBluetooth(String trama) {
   else if (cmd == "SERVO_IDLE") {
     miServo.write(POS_CENTRO);
     BTSerial.println(F("SENS:SERVO:STATE:90"));
+    mostrarInicio();
   }
   // Orden: Posición de alerta (0°)
   else if (cmd == "SERVO_ALERT") {
     miServo.write(POS_ALERTA);
     BTSerial.println(F("SENS:SERVO:STATE:0"));
+    mostrarLcd("Alerta Seguridad");
   }
   // Orden: Bloqueo de emergencia remoto desde la app
   else if (cmd == "LOCK_SYSTEM") {
     sistemaBloqueado = true;
     miServo.write(POS_ALERTA);
-    lcd.clear();
-    lcd.print("SISTEMA BLOQUEADO");
-    lcd.setCursor(0, 1);
-    lcd.print("Bloqueo Remoto");
+    mostrarLcd("SISTEMA BLOQUEO ");
     BTSerial.println(F("SENS:ATM:BLOCKED"));
     Serial.println(F("Alerta: Cajero bloqueado remotamente desde la app"));
   }
@@ -249,11 +245,7 @@ void ejecutarOrdenBluetooth(String trama) {
   }
   // Orden: Retiro móvil autorizado desde la app sin tarjeta física
   else if (cmd == "AUTH_WITHDRAW") {
-    lcd.clear();
-    lcd.print("Retiro Movil OK");
-    lcd.setCursor(0, 1);
-    lcd.print("Monto Autorizado");
-
+    mostrarLcd("Retiro Movil OK ");
     miServo.write(POS_DERECHA);
     BTSerial.println(F("SENS:SERVO:STATE:180"));
     delay(3500);
@@ -269,6 +261,7 @@ void ejecutarOrdenBluetooth(String trama) {
     miServo.write(angulo);
     BTSerial.print(F("SENS:SERVO:STATE:"));
     BTSerial.println(angulo);
+    mostrarLcd("Servo: " + String(angulo) + " deg   ");
     Serial.print(F("Servomotor ajustado por Slider a: "));
     Serial.println(angulo);
   }
@@ -280,19 +273,22 @@ void ejecutarOrdenBluetooth(String trama) {
   }
 }
 
-// Procesa cada dígito del PIN
+// Procesa cada dígito del PIN manteniendo BANCO INACAP en fila 0
 void procesarTecla(char tecla) {
   if (tecla == '*') {
     claveIngresada = "";
-    lcd.clear();
-    lcd.print("PIN: ");
+    mostrarLcd("PIN:            ");
     BTSerial.println(F("SENS:KEYPAD:CLEAR"));
     return;
   }
 
   if (isDigit(tecla) && claveIngresada.length() < 4) {
     claveIngresada += tecla;
-    lcd.print("*"); // Ocultamos el PIN con asteriscos en la pantalla
+    String pinMask = "PIN: ";
+    for (int i = 0; i < claveIngresada.length(); i++) {
+      pinMask += "*";
+    }
+    mostrarLcd(pinMask);
 
     // Enviamos el evento a la app
     BTSerial.print(F("SENS:KEYPAD:DIGIT:"));
@@ -306,15 +302,13 @@ void procesarTecla(char tecla) {
   }
 }
 
-// Verifica si la clave ingresada es la correcta
+// Verifica si la clave ingresada es la correcta manteniendo BANCO INACAP en fila 0
 void evaluarPin() {
-  lcd.clear();
-
   if (claveIngresada == CLAVE_CORRECTA) {
     // Clave correcta: abrir compuerta y avisar a la app
-    lcd.print("Clave Correcta!");
-    lcd.setCursor(0, 1);
-    lcd.print("Acceso Permitido");
+    mostrarLcd("Clave Correcta! ");
+    delay(1000);
+    mostrarLcd("Dispensando...  ");
 
     Serial.println(F("Clave correcta: Abriendo servomotor a 180 grados"));
     BTSerial.println(F("SENS:ATM:AUTH_SUCCESS"));
@@ -338,13 +332,7 @@ void evaluarPin() {
     BTSerial.println(F("SENS:SERVO:STATE:0"));
 
     if (intentosFallidos < MAX_INTENTOS) {
-      lcd.print("Clave Incorrecta");
-      lcd.setCursor(0, 1);
-      lcd.print("Intentos: ");
-      lcd.print(intentosFallidos);
-      lcd.print("/");
-      lcd.print(MAX_INTENTOS);
-
+      mostrarLcd("Error: " + String(intentosFallidos) + "/" + String(MAX_INTENTOS) + " PIN ");
       BTSerial.print(F("SENS:ATM:ATTEMPT:"));
       BTSerial.println(intentosFallidos);
 
@@ -353,15 +341,11 @@ void evaluarPin() {
       BTSerial.println(F("SENS:SERVO:STATE:90"));
 
       claveIngresada = "";
-      lcd.clear();
-      lcd.print("PIN: ");
+      mostrarLcd("PIN:            ");
     } else {
       // Si se equivoca 3 veces bloqueamos el cajero
       sistemaBloqueado = true;
-      lcd.print("TARJETA BLOQUEADA");
-      lcd.setCursor(0, 1);
-      lcd.print("Acuda a su banco");
-
+      mostrarLcd("TARJETA BLOQUEO ");
       BTSerial.println(F("SENS:ATM:BLOCKED"));
       Serial.println(F("Alerta: Tarjeta bloqueada por 3 intentos fallidos"));
     }
@@ -370,8 +354,5 @@ void evaluarPin() {
 
 // Pantalla de inicio del cajero
 void mostrarInicio() {
-  lcd.clear();
-  lcd.print("BANCO INACAP");
-  lcd.setCursor(0, 1);
-  lcd.print("Inserte Tarjeta");
+  mostrarLcd("Inserte Tarjeta ");
 }

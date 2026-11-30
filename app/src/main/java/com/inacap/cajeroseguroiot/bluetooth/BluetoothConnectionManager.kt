@@ -271,8 +271,8 @@ class BluetoothConnectionManager(context: Context) {
                 isCardPresent.value = true
                 keypadEnteredPin.value = ""
                 atmStateDescription.value = "Tarjeta detectada ($uid). Ingrese PIN en teclado."
-                lcdLine1.value = "Tarjeta Valida"
-                lcdLine2.value = "Ingrese Clave:"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Ingrese su PIN"
             }
             rawMessage.startsWith("SENS:RFID:REMOVED") -> {
                 rfidCardUid.value = "Sin tarjeta"
@@ -287,19 +287,21 @@ class BluetoothConnectionManager(context: Context) {
                 if (keypadEnteredPin.value.length < 4) {
                     keypadEnteredPin.value += digit
                 }
-                lcdLine1.value = "PIN: " + "*".repeat(keypadEnteredPin.value.length)
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "PIN: " + "*".repeat(keypadEnteredPin.value.length)
             }
             rawMessage.startsWith("SENS:KEYPAD:CLEAR") -> {
                 keypadEnteredPin.value = ""
-                lcdLine1.value = "PIN: "
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "PIN: "
             }
             rawMessage.startsWith("SENS:ATM:AUTH_SUCCESS") -> {
                 failedAttemptsCount.intValue = 0
                 isAtmLocked.value = false
                 atmStateDescription.value = "¡Acceso Concedido! Clave Correcta"
                 servoAngle.intValue = 180
-                lcdLine1.value = "Clave Correcta!"
-                lcdLine2.value = "Acceso Permitido"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Acceso Valido"
                 Iso27400SecurityManager.registerAttempt(true)
             }
             rawMessage.startsWith("SENS:ATM:ATTEMPT:") -> {
@@ -308,8 +310,8 @@ class BluetoothConnectionManager(context: Context) {
                 failedAttemptsCount.intValue = currentAttempt
                 atmStateDescription.value = "Clave Incorrecta ($currentAttempt/3)"
                 servoAngle.intValue = 0
-                lcdLine1.value = "Clave Incorrecta"
-                lcdLine2.value = "Intentos: $currentAttempt/3"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Error PIN: $currentAttempt/3"
                 Iso27400SecurityManager.registerAttempt(false)
             }
             rawMessage.startsWith("SENS:ATM:BLOCKED") -> {
@@ -317,8 +319,8 @@ class BluetoothConnectionManager(context: Context) {
                 isAtmLocked.value = true
                 servoAngle.intValue = 0
                 atmStateDescription.value = "TARJETA BLOQUEADA - Acuda a su banco"
-                lcdLine1.value = "TARJETA BLOQUEADA"
-                lcdLine2.value = "Acuda a su banco"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "BLOQUEADO (3/3)"
             }
             rawMessage.startsWith("SENS:SERVO:STATE:") -> {
                 val angle = rawMessage.removePrefix("SENS:SERVO:STATE:").toIntOrNull() ?: 90
@@ -345,7 +347,7 @@ class BluetoothConnectionManager(context: Context) {
             withContext(Dispatchers.Main) {
                 servoAngle.intValue = 180
                 atmStateDescription.value = "Servomotor en movimiento (180°): $reason"
-                lcdLine1.value = "SERVO EN ACCION"
+                lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "180° - Concedido"
             }
             delay(2500)
@@ -506,8 +508,8 @@ class BluetoothConnectionManager(context: Context) {
         when (cmd) {
             "SERVO_OPEN" -> {
                 servoAngle.intValue = 180
-                lcdLine1.value = "Dispensando..."
-                lcdLine2.value = "Retire su dinero"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Dispensando..."
                 atmStateDescription.value = "Actuador SG90 abierto a 180°. Dinero dispensado."
                 logEvent("ARDUINO_SIM", "Servomotor giró a 180° (Compuerta abierta).")
                 scope.launch {
@@ -529,16 +531,16 @@ class BluetoothConnectionManager(context: Context) {
             "SERVO_ALERT" -> {
                 servoAngle.intValue = 0
                 atmStateDescription.value = "Servomotor en alerta de seguridad (0°)."
-                lcdLine1.value = "ALERTA SEGURIDAD"
-                lcdLine2.value = "Acceso Denegado"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Alerta Seguridad"
             }
             "LOCK_SYSTEM" -> {
                 isAtmLocked.value = true
                 servoAngle.intValue = 0
                 failedAttemptsCount.intValue = 3
                 atmStateDescription.value = "BLOQUEO DE EMERGENCIA REMOTO ACTIVADO"
-                lcdLine1.value = "SISTEMA BLOQUEADO"
-                lcdLine2.value = "Bloqueo Remoto"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "SISTEMA BLOQUEO"
             }
             "RESET_SYSTEM" -> {
                 isAtmLocked.value = false
@@ -552,8 +554,8 @@ class BluetoothConnectionManager(context: Context) {
             }
             "AUTH_WITHDRAW" -> {
                 servoAngle.intValue = 180
-                lcdLine1.value = "Retiro Movil OK"
-                lcdLine2.value = "Monto: $50.000"
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Retiro Movil OK"
                 atmStateDescription.value = "Retiro móvil autorizado vía Bluetooth. Compuerta abierta."
                 scope.launch {
                     delay(3500.milliseconds)
@@ -569,8 +571,8 @@ class BluetoothConnectionManager(context: Context) {
                     val angle = cmd.removePrefix("SERVO_ANGLE:").toIntOrNull() ?: 90
                     servoAngle.intValue = angle
                     atmStateDescription.value = "Servomotor ajustado a $angle° (Control Slider)."
-                    lcdLine1.value = "SERVO SG90"
-                    lcdLine2.value = "Angulo: $angle deg"
+                    lcdLine1.value = "BANCO INACAP"
+                    lcdLine2.value = "Servo: $angle deg"
                     logEvent("ARDUINO_SIM", "Servomotor SG90 giró a $angle° mediante Slider.")
                 } else if (cmd.startsWith("PING:")) {
                     logEvent("ARDUINO_SIM", "Pong respuesta a trama ${cmd.removePrefix("PING:")}")
