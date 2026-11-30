@@ -197,19 +197,42 @@ fun SecurityIsoScreen() {
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Registro de Auditoría de Seguridad (ISO 27400 Cláusula 8.3)
+        // Registro de Auditoría de Seguridad Persistente en SQLite (ISO 27400 Cláusula 8.3 & Criterio 2.1.3.8)
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp),
+                .height(240.dp),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Auditoría Criptográfica en SQLite",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = BankPrimary.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "TABLA: audit_logs",
+                            color = BankPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "Registro de Auditoría Criptográfica (Audit Logs)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = "Eventos persistidos en base de datos SQLite con sellos de tiempo y hashes de integridad:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 

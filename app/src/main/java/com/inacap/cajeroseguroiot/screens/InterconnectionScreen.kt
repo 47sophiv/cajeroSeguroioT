@@ -103,13 +103,13 @@ fun InterconnectionScreen(btManager: BluetoothConnectionManager) {
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Dispositivo 1: Terminal Local Cajero (Android)",
+                            text = "Dispositivo 1: Operador Local Cajero (Canal Bluetooth HC-05)",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodyMedium,
                             color = BankPrimary
                         )
                         Text(
-                            text = "Enlazado directamente al Arduino Uno vía Bluetooth HC-05. Lee en tiempo real el sensor RFID-RC522 y teclado 4x4, y proyecta la réplica del LCD.",
+                            text = "Enlazado directamente al Arduino Uno vía Bluetooth SPP / RFCOMM. Lee en tiempo real el sensor RFID-RC522 y teclado 4x4, y proyecta la réplica del LCD.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -126,13 +126,13 @@ fun InterconnectionScreen(btManager: BluetoothConnectionManager) {
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Dispositivo 2: Supervisor Remoto / Cliente Móvil (Android)",
+                            text = "Dispositivo 2: Supervisor Remoto (Canal Wi-Fi ESP32)",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodyMedium,
                             color = BankAccentTeal
                         )
                         Text(
-                            text = "Interactúa con el primer dispositivo y con el cajero para supervisar telemetría en vivo, autorizar retiros remotos y disparar bloqueos de emergencia.",
+                            text = "Enlazado mediante Wi-Fi TCP/IP hacia el microcontrolador ESP32. Supervisa telemetría en vivo, autoriza retiros y ejecuta bloqueos de emergencia a distancia (Modelo Híbrido BT + Wi-Fi).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

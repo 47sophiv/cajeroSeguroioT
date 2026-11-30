@@ -4,20 +4,19 @@ import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.inacap.cajeroseguroiot.bluetooth.BluetoothConnectionManager
 import com.inacap.cajeroseguroiot.bluetooth.ConnectionStatus
 import com.inacap.cajeroseguroiot.ui.theme.*
@@ -30,6 +29,8 @@ fun ConnectionScreen(
 ) {
     val status = btManager.connectionStatus.value
     val connectedDevice = btManager.connectedDeviceName.value
+    val isWifi = btManager.isWifiConnected.value
+    var inputIp by remember { mutableStateOf(btManager.esp32IpAddress.value) }
 
     Column(
         modifier = Modifier
@@ -37,7 +38,7 @@ fun ConnectionScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // Tarjeta de Estado de Conexión
+        // 1. Tarjeta Principal de Estado de Enlace Híbrido (Criterios 2.1.2.5 y 2.1.4.13)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -56,7 +57,9 @@ fun ConnectionScreen(
                     )
                     // Indicador luminoso de estado
                     val (statusColor, statusText) = when (status) {
-                        ConnectionStatus.CONNECTED_BLUETOOTH -> Pair(BankSuccess, "BLUETOOTH ACTIVO")
+                        ConnectionStatus.CONNECTED_HYBRID -> Pair(BankSuccess, "HÍBRIDO (BT + WI-FI)")
+                        ConnectionStatus.CONNECTED_WIFI_ESP32 -> Pair(BankAccentTeal, "WI-FI ESP32")
+                        ConnectionStatus.CONNECTED_BLUETOOTH -> Pair(BankSuccess, "BLUETOOTH HC-05")
                         ConnectionStatus.CONNECTED_SIMULATOR -> Pair(BankWarning, "MODO SIMULADOR")
                         ConnectionStatus.CONNECTING -> Pair(BankWarning, "CONECTANDO...")
                         ConnectionStatus.DISCONNECTED -> Pair(BankAlert, "DESCONECTADO")
@@ -78,7 +81,7 @@ fun ConnectionScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = statusText,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = statusColor,
                                 fontWeight = FontWeight.Bold
                             )
@@ -89,21 +92,24 @@ fun ConnectionScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Dispositivo actual: $connectedDevice",
+                    text = "Enlace activo: $connectedDevice",
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextSecondary
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Row(modifier = Modifier.fillMaxWidth()) {
                     if (status != ConnectionStatus.DISCONNECTED) {
                         Button(
-                            onClick = { btManager.disconnect() },
+                            onClick = {
+                                btManager.disconnect()
+                                btManager.disconnectWifi()
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = BankAlert),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Desconectar")
+                            Text("Desconectar Todo")
                         }
                     } else {
                         Button(
@@ -114,7 +120,7 @@ fun ConnectionScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = BankPrimary),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Buscar Dispositivos")
+                            Text("Buscar Bluetooth")
                         }
                     }
 
@@ -130,17 +136,114 @@ fun ConnectionScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // Sección de dispositivos vinculados (HC-05 / HC-06)
+        // 2. Canal Wi-Fi ESP32 para Supervisor Remoto (Requerimiento docente estricto)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isWifi) BankAccentTeal.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+            )
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Canal Wi-Fi: ESP32 Gateway",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Supervisión remota y telemetría IP (Criterio 2.1.2.5)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Surface(
+                        color = if (isWifi) BankSuccess.copy(alpha = 0.2f) else BankAlert.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (isWifi) "CONECTADO" else "STANDBY",
+                            color = if (isWifi) BankSuccess else BankAlert,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = inputIp,
+                    onValueChange = { inputIp = it },
+                    label = { Text("Dirección IP ESP32 Gateway") },
+                    placeholder = { Text("Ej: 192.168.4.1 o 192.168.1.100") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "SSID: ${btManager.esp32Ssid.value}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "Señal: ${btManager.wifiSignalRssi.value}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BankSuccess
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    if (!isWifi) {
+                        Button(
+                            onClick = { btManager.connectWifiEsp32(inputIp) },
+                            colors = ButtonDefaults.buttonColors(containerColor = BankAccentTeal),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Conectar Wi-Fi ESP32")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { btManager.disconnectWifi() },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Desconectar Wi-Fi")
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // 3. Canal Bluetooth HC-05 (Operador Local en el Cajero)
         Text(
-            text = "Dispositivos Bluetooth Vinculados",
+            text = "Canal Bluetooth: HC-05 (Operador Local)",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Seleccione su módulo HC-05 / HC-06 para sincronizar el cajero",
+            text = "Conexión en proximidad física directa (SPP RFCOMM - 9600 baudios)",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
@@ -151,22 +254,22 @@ fun ConnectionScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 8.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "No se detectan dispositivos Bluetooth emparejados.",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Vincule su módulo HC-05 en los Ajustes de Bluetooth de su teléfono (PIN: 1234 o 0000) o utilice el 'Modo Simulación' para probar el prototipo.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Vincule su módulo HC-05 en Ajustes de Android o use el 'Modo Simulación'.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -187,13 +290,13 @@ fun ConnectionScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
                                 Text(
-                                    text = device.name ?: "Dispositivo Desconocido",
+                                    text = device.name ?: "Dispositivo HC-05",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )

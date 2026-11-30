@@ -1,72 +1,100 @@
-# Cajero Automatico Seguro IoT
+# Cajero Automático Seguro IoT
 
-Sophia Caro  
-Seccion: IEI-N4-C1  
-
----
-
-## Descripcion del proyecto
-
-En este proyecto desarrolle una aplicacion movil en Android Studio (Kotlin con Jetpack Compose) que se comunica por Bluetooth con una placa Arduino Uno para controlar el prototipo de cajero automatico seguro.
-
-La aplicacion permite recibir en tiempo real los datos de los sensores (tarjetas RFID y pulsaciones del teclado matricial) y tambien enviar comandos de forma inalambrica para controlar los actuadores (servomotor de dispensacion de dinero, pantalla LCD y bloqueo de emergencia), aplicando medidas de ciberseguridad basadas en la norma ISO/IEC 27400:2022.
+**Estudiante:** Sophia Caro  
+**Sección:** IEI-N4-C1  
+**Asignatura:** TI3042 - Internet de las Cosas y Smart Devices (INACAP)  
+**Evaluación:** Evaluación 4 - Unidad 2 (Sumativa)
 
 ---
 
-## Modulos y funcionalidades de la app
+## 1. Descripción del Proyecto y Retroalimentación Implementada
 
-1. Conexion Bluetooth:
-   - Permite escanear y conectarse al modulo Bluetooth HC-05 del Arduino mediante el perfil SPP / socket RFCOMM.
-   - Cuenta con un "Modo Simulacion" para poder probar y demostrar todas las pantallas, sensores y actuadores directamente en la app o emulador sin necesidad de tener el circuito conectado.
+En este proyecto se desarrolló una solución integral de Internet de las Cosas (IoT) y ciberseguridad industrial para un prototipo de Cajero Automático Seguro. La solución integra una aplicación móvil Android nativa desarrollada en Kotlin y Jetpack Compose (Material Design 3), comunicada con un sistema embebido híbrido compuesto por un Arduino Uno (Bluetooth HC-05) y un ESP32 (Gateway Wi-Fi).
 
-2. Pestaña de Sensores (Lectura inalambrica):
-   - Muestra el identificador UID de la tarjeta RFID leida por el sensor RC522.
-   - Muestra las teclas presionadas en el teclado matricial 4x4 (ocultando los digitos con asteriscos por seguridad).
-   - Replica de manera virtual el estado y los mensajes de la pantalla LCD 16x2.
-   - Registro de telemetria en vivo con la hora y detalle de cada evento recibido.
-
-3. Pestaña de Actuadores (Escritura inalambrica):
-   - Control del servomotor SG90 que simula la compuerta de entrega de dinero: apertura a 180 grados, reposo a 90 grados y posicion de alerta a 0 grados.
-   - Boton para autorizar retiro de dinero directamente desde la aplicacion movil.
-   - Boton de bloqueo de emergencia que bloquea el cajero ante cualquier situacion sospechosa, con opcion de desbloqueo mediante PIN de administrador.
-
-4. Pestaña de Seguridad (ISO/IEC 27400:2022):
-   - Proteccion contra robo de contraseñas: hashing de clave PIN mediante SHA-256 agregando un Salt aleatorio.
-   - Proteccion contra ataques de repeticion (Replay Attacks): envio de tramas de control con identificador unico (Nonce) y suma de verificacion Checksum XOR.
-   - Proteccion contra fuerza bruta: bloqueo del sistema al registrarse 3 intentos incorrectos consecutivos.
-   - Doble factor de autenticacion (MFA): requiere lectura de tarjeta RFID valida mas la clave PIN en el teclado.
+### Mejoras Incorporadas según Retroalimentación Docente:
+1. **Base de Datos SQLite Real (AtmDatabaseHelper.kt):**
+   - Implementación de motor SQLite nativo (cajero_seguro_iot.db) para persistencia de credenciales hasheadas con SHA-256 + Salt y registro de eventos de auditoría (audit_logs).
+2. **Control de Acceso con Roles Requeridos:**
+   - Diferenciación estricta entre ADMIN (Supervisor / Administrador) y USUARIO FINAL (Cliente / Operador).
+3. **Seguridad en Login con Bloqueo de 3 Intentos:**
+   - La aplicación bloquea la cuenta tras 3 intentos fallidos consecutivos de contraseña.
+   - Diálogo modal interactivo para Desbloqueo Administrativo y Recuperación/Restablecimiento de Contraseña autorizado por un ADMIN.
+4. **Modelo Híbrido Inalámbrico (Bluetooth HC-05 + Wi-Fi ESP32):**
+   - Canal Bluetooth Classic SPP (HC-05): Para operación presencial in situ (red PAN, <10m, bajo consumo).
+   - Canal Wi-Fi IP (ESP32): Para el rol de Supervisor Remoto, permitiendo telemetría en tiempo real y comandos remotos vía HTTP/Sockets.
+   - Sketch dedicado en arduino/CajeroSeguroIoT_ESP32_WiFi.ino.
+5. **Evaluación Cuantitativa de Estabilidad:**
+   - Medición de latencia RTT real de respuestas del hardware y socket sin retardos artificiales, con evidencia persistida en SQLite.
 
 ---
 
-## Conexiones del circuito Arduino
+## 2. Módulos de la Aplicación Android
 
-El codigo del microcontrolador se encuentra en la carpeta arduino/CajeroSeguroIoT_Bluetooth.ino.
+1. **Pantalla de Inicio de Sesión (LoginScreen.kt):**
+   - Autenticación real contra SQLite validando hash SHA-256 + Salt.
+   - Selector de roles: ADMIN y USUARIO FINAL.
+   - Contador de intentos restantes y bloqueo automático tras 3 fallos.
+   - Modal de desbloqueo administrativo y recuperación de contraseña.
 
-- Modulo Bluetooth HC-05: pines A0 (TX) y A1 (RX) utilizando SoftwareSerial a 9600 baudios.
-- Lector RFID RC522: conectado a los pines del bus SPI (pin 10 SDA, pin 13 SCK, pin 11 MOSI, pin 12 MISO, pin 9 RST).
-- Servomotor SG90: conectado al pin digital 8 (PWM).
-- Pantalla LCD 16x2: pines digitales 2 al 7.
-- Teclado matricial 4x4: pines digitales y analogicos de entrada.
+2. **Pantalla de Conexión Híbrida (ConnectionScreen.kt):**
+   - Canal 1: Escaneo y socket RFCOMM hacia módulo Bluetooth HC-05 (Operador Local).
+   - Canal 2: Enlace TCP/IP hacia Gateway Wi-Fi ESP32 con IP y puerto configurable (Supervisor Remoto).
+   - Estado de enlace dinámico: Desconectado, Bluetooth, Wi-Fi ESP32 o Híbrido simultáneo.
+   - Modo Simulación interactivo para pruebas desacopladas de hardware.
+
+3. **Pantalla de Monitoreo / Sensores (SensorReadingScreen.kt):**
+   - Lectura en tiempo real del lector RFID RC522 (UID de tarjeta).
+   - Lectura del teclado matricial 4x4 (ocultando PIN con asteriscos ****).
+   - Réplica virtual de la pantalla LCD 16x2.
+   - Registro de telemetría en vivo con marcas de tiempo.
+
+4. **Pantalla de Activador / Actuadores (ActuatorWritingScreen.kt):**
+   - Control analógico del servomotor SG90 mediante Slider interactivo (0° a 180°).
+   - Posiciones predefinidas por RadioButtons: 180° (Dispensar), 90° (Reposo), 0° (Alerta).
+   - Switch de Bloqueo de Emergencia en tiempo real.
+   - Autorización de retiro móvil sin tarjeta física.
+   - Consola de comandos hacia Arduino y ESP32.
+
+5. **Pantalla de Interconexión y Estabilidad (InterconnectionScreen.kt):**
+   - Demostración de topología multi-dispositivo (Terminal Local HC-05 + Supervisor Remoto Wi-Fi ESP32).
+   - Prueba cuantitativa de RTT (Round-Trip Time) y tasa de pérdida de paquetes con registro en base de datos.
+   - Matriz de desempeño en 4 escenarios de operación continua.
+
+6. **Pantalla de Seguridad ISO 27400 (SecurityIsoScreen.kt):**
+   - Demostración en vivo de hash SHA-256 + Salt y tramas con Checksum XOR.
+   - Matriz de mitigación de 4 brechas críticas (Skimming, Sniffing, Fuerza Bruta y Replay Attacks).
+   - Bitácora de auditoría persistente almacenada en SQLite (TABLE audit_logs).
 
 ---
 
-## Instrucciones para ejecutar el proyecto
+## 3. Conexiones de Hardware
 
-1. Parte Arduino:
-   - Abrir el archivo arduino/CajeroSeguroIoT_Bluetooth.ino en Arduino IDE.
-   - Seleccionar la placa Arduino Uno y el puerto COM correspondiente.
-   - Cargar el programa a la placa (desconectar los cables RX/TX del HC-05 al momento de cargar si comparten pines de programacion).
+### 1. Arduino Uno (Controlador de Periféricos y Bluetooth HC-05):
+* **Bluetooth HC-05:** Pines A0 (RX en Arduino) y A1 (TX en Arduino) mediante SoftwareSerial.
+* **Lector RFID RC522:** Bus SPI (Pin 10 SDA, Pin 13 SCK, Pin 11 MOSI, Pin 12 MISO, Pin 9 RST, VCC a 3.3V).
+* **Servomotor SG90:** Pin digital 8 (PWM).
+* **Pantalla LCD 16x2:** Pines digitales 2 al 7.
+* **Teclado Matricial 4x4:** Pines digitales y analógicos de entrada.
 
-2. Parte Android:
-   - Abrir la carpeta CajeroSeguroIoT en Android Studio.
-   - Esperar a que sincronice Gradle y presionar "Run app" (Shift + F10) en un emulador o celular Android.
-   - O bien instalar directamente el archivo ejecutable CajeroSeguroIoT.apk.
+### 2. ESP32 (Gateway Wi-Fi para Supervisor Remoto):
+* **Modo AP Wi-Fi:** SSID ESP32_CAJERO_GATEWAY | IP por defecto: 192.168.4.1.
+* **Servidor Web HTTP:** Puerto 80 (endpoints /telemetry, /command, /ping).
+* **Enlace UART con Arduino Uno:** Pines 16 (RX2) y 17 (TX2) a 9600 baudios.
 
-3. Prueba con hardware:
-   - Encender el circuito del Arduino.
-   - Ir a los Ajustes de Bluetooth del celular y vincular el HC-05 (clave por defecto 1234).
-   - En la app, presionar "Buscar Dispositivos", seleccionar HC-05 y conectarse.
+---
 
-4. Prueba sin hardware (Modo Simulacion):
-   - Abrir la aplicacion y en la pantalla de conexion presionar el boton "Modo Simulacion".
-   - Esto habilita controles interactivos para simular el deslizamiento de tarjetas RFID, el ingreso de claves en el teclado y observar la respuesta del servomotor en tiempo real.
+## 4. Instrucciones de Ejecución
+
+1. **Instalación directa en teléfono Android:**
+   - Instalar el archivo universal CajeroSeguroIoT.apk disponible en el repositorio y en el Escritorio.
+   - Compatible con Android 7.0 (API 24) hasta Android 14/15 (API 34) en procesadores ARM y x86.
+
+2. **Ejecución desde Android Studio:**
+   - Abrir la carpeta del proyecto en Android Studio.
+   - Sincronizar Gradle y presionar Run (Shift + F10) en un emulador o dispositivo físico.
+
+3. **Credenciales preconfiguradas en SQLite:**
+   - **ADMIN:** Usuario admin | Clave 1234
+   - **ADMIN:** Usuario sophia | Clave 1234
+   - **USUARIO FINAL:** Usuario usuario | Clave 1234
+   - **USUARIO FINAL:** Usuario cliente | Clave 1234
