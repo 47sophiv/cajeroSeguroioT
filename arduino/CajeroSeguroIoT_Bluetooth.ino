@@ -188,17 +188,27 @@ void ejecutarOrdenBluetooth(String trama) {
     }
   }
 
-  // Orden: Abrir la compuerta a 180° para entregar dinero
-  if (cmd == "SERVO_OPEN") {
-    Serial.println(F("Abriendo compuerta del dispensador (180 grados)..."));
+  // Orden: Abrir compuerta (180°) por retiro, ingreso de usuario o conexión de la app
+  if (cmd == "SERVO_OPEN" || cmd == "USER_LOGIN" || cmd == "SERVO_CONNECT") {
+    Serial.println(F("Movimiento de servomotor activado (180 grados)..."));
     lcd.clear();
-    lcd.print("Dispensando...");
-    lcd.setCursor(0, 1);
-    lcd.print("Retire su dinero");
+    if (cmd == "USER_LOGIN") {
+      lcd.print("Usuario Valido");
+      lcd.setCursor(0, 1);
+      lcd.print("Acceso Concedido");
+    } else if (cmd == "SERVO_CONNECT") {
+      lcd.print("App Conectada");
+      lcd.setCursor(0, 1);
+      lcd.print("Servo Activo");
+    } else {
+      lcd.print("Dispensando...");
+      lcd.setCursor(0, 1);
+      lcd.print("Retire su dinero");
+    }
 
     miServo.write(POS_DERECHA); // Giro a 180°
     BTSerial.println(F("SENS:SERVO:STATE:180"));
-    delay(3000); // 3 segundos abierta
+    delay(2500); // 2.5 segundos abierta
 
     miServo.write(POS_CENTRO);  // Vuelve a reposo 90°
     BTSerial.println(F("SENS:SERVO:STATE:90"));

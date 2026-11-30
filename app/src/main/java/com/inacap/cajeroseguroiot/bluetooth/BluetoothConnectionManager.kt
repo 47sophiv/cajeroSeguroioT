@@ -166,6 +166,8 @@ class BluetoothConnectionManager(context: Context) {
                 withContext(Dispatchers.Main) {
                     connectionStatus.value = ConnectionStatus.CONNECTED_BLUETOOTH
                     logEvent("CONEXION_BT", "¡Conectado exitosamente a ${device.name}!")
+                    // Requerimiento: una vez conectado el servomotor se tiene que mover
+                    triggerServoMovement("Conexión Bluetooth HC-05 establecida")
                 }
 
                 // Hilo de lectura continua de telemetría de sensores
@@ -194,6 +196,8 @@ class BluetoothConnectionManager(context: Context) {
         connectedDeviceName.value = "Simulador IoT Arduino HC-05"
         logEvent("SIMULADOR", "Modo Simulador de Prototipo IoT Activado.")
         resetAtmState()
+        // Requerimiento: una vez conectado el servomotor se tiene que mover
+        triggerServoMovement("Modo Simulador activado")
     }
 
     fun disconnect() {
@@ -318,24 +322,80 @@ class BluetoothConnectionManager(context: Context) {
     }
 
     /**
+     * Activa el movimiento del servomotor físico y/o simulado:
+     * - Se ejecuta cuando el usuario inicia sesión ("una vez ingresado el usuario")
+     * - Se ejecuta cuando se establece una conexión ("una vez conectado igual")
+     * Gira a 180° y tras 2.5 segundos retorna a 90° reposo.
+     */
+    fun triggerServoMovement(reason: String) {
+        logEvent("ACTUADOR_SERVO", "Orden de movimiento del servomotor: $reason", isActuatorCommand = true)
+        dbHelper.insertAudit("SERVO_TRIGGER", "Movimiento de servomotor por: $reason")
+
+        // Enviar orden física por canal inalámbrico (Bluetooth HC-05 / Wi-Fi ESP32)
+        sendActuatorCommand("SERVO_OPEN")
+
+        // Animar la interfaz de usuario reactiva y la pantalla LCD virtual
+        scope.launch {
+            withContext(Dispatchers.Main) {
+                servoAngle.intValue = 180
+                atmStateDescription.value = "Servomotor en movimiento (180°): $reason"
+                lcdLine1.value = "SERVO EN ACCION"
+                lcdLine2.value = "180° - Concedido"
+            }
+            delay(2500)
+            withContext(Dispatchers.Main) {
+                servoAngle.intValue = 90
+                atmStateDescription.value = "Servomotor en posición de reposo (90°)."
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Inserte Tarjeta"
+            }
+        }
+    }
+
+    /**
      * Escritura de señales hacia actuadores mediante conexión inalámbrica (1.1.4.6)
      */
     fun sendActuatorCommand(command: String) {
         val secureFrame = Iso27400SecurityManager.buildSecureFrame(command)
         logEvent("TX_ACTUADOR", "Enviando comando: $command", isActuatorCommand = true)
 
-        if (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH) {
+        // Transmisión por Bluetooth HC-05
+        if (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH || connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID) {
             scope.launch(Dispatchers.IO) {
                 try {
                     outputStream?.write(secureFrame.toByteArray(Charsets.US_ASCII))
                     outputStream?.flush()
                 } catch (e: IOException) {
                     withContext(Dispatchers.Main) {
-                        logEvent("ERROR_TX", "Fallo al transmitir comando al actuador: ${e.message}")
+                        logEvent("ERROR_TX", "Fallo al transmitir comando al actuador por BT: ${e.message}")
                     }
                 }
             }
-        } else if (connectionStatus.value == ConnectionStatus.CONNECTED_SIMULATOR) {
+        }
+
+        // Transmisión por Wi-Fi ESP32 Gateway
+        if (connectionStatus.value == ConnectionStatus.CONNECTED_WIFI_ESP32 || connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val ip = esp32IpAddress.value
+                    val port = esp32Port.intValue
+                    val url = java.net.URL("http://$ip:$port/command")
+                    val conn = url.openConnection() as java.net.HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.doOutput = true
+                    conn.connectTimeout = 1500
+                    conn.readTimeout = 1500
+                    val postData = "frame=" + java.net.URLEncoder.encode(secureFrame, "UTF-8")
+                    conn.outputStream.use { os ->
+                        os.write(postData.toByteArray(Charsets.UTF_8))
+                    }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                } catch (_: Exception) {}
+            }
+        }
+
+        if (connectionStatus.value == ConnectionStatus.CONNECTED_SIMULATOR) {
             simulateArduinoActuatorResponse(command)
         }
     }
@@ -519,6 +579,8 @@ class BluetoothConnectionManager(context: Context) {
                     val msg = "Enlace Wi-Fi ESP32 establecido con $ip:$port (RTT inicial: ${latency}ms)"
                     logEvent("WIFI_ESP32", msg)
                     dbHelper.insertAudit("WIFI_LINK_UP", msg)
+                    // Requerimiento: una vez conectado el servomotor se tiene que mover
+                    triggerServoMovement("Conexión Wi-Fi ESP32 establecida")
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

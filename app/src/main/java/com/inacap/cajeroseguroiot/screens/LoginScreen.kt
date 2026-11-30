@@ -399,6 +399,8 @@ fun LoginScreen(
                                 is AtmDatabaseHelper.AuthResult.Success -> {
                                     errorMessage = null
                                     btManager.currentRole.value = result.role
+                                    // Requerimiento: una vez ingresado el usuario el servomotor se tiene que mover
+                                    btManager.triggerServoMovement("Ingreso de usuario '${result.username}' (Rol: ${result.role})")
                                     onLoginSuccess(result.username, result.role)
                                 }
                                 is AtmDatabaseHelper.AuthResult.InvalidPassword -> {

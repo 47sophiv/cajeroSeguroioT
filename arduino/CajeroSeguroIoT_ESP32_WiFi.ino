@@ -122,10 +122,10 @@ void handleCommand() {
   ultimoComando = action;
   
   // Ejecutar comando en actuadores
-  if (action == "SERVO_OPEN" && !sistemaBloqueado) {
+  if ((action == "SERVO_OPEN" || action == "USER_LOGIN" || action == "SERVO_CONNECT") && !sistemaBloqueado) {
     servoAngulo = 180;
     Serial2.println("CMD:SERVO_OPEN");
-    server.send(200, "text/plain", "OK:SERVO_OPEN_EXECUTED");
+    server.send(200, "text/plain", "OK:SERVO_MOVED");
   } else if (action == "SERVO_IDLE") {
     servoAngulo = 90;
     Serial2.println("CMD:SERVO_IDLE");
