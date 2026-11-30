@@ -1,8 +1,8 @@
 /*
   Proyecto: Cajero Automático Seguro IoT con Arduino y Bluetooth
-  Asignatura: TI3042 - Internet de las Cosas y Smart Devices (INACAP)
-  Estudiante: Sophia Caro (Entrega Individual)
-  Unidad 2: Interconexión Inalámbrica con App Android
+  Asignatura: TI3042 - Aplicaciones Móviles para IoT (INACAP)
+  Integrantes: Sophia Caro - Ximena Ortiz (Evaluación Grupal)
+  Unidad 3: Integración de Smart Devices con Aplicaciones Externas (Sumativa 35%)
   
   Descripción del proyecto:
   Este programa controla un prototipo de cajero automático usando un lector RFID (RC522),

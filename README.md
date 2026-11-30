@@ -1,9 +1,9 @@
 # Cajero Automático Seguro IoT
 
-**Estudiante:** Sophia Caro  
+**Integrantes:** Sophia Caro - Ximena Ortiz (Grupo 2 Estudiantes)  
 **Sección:** IEI-N4-C1  
-**Asignatura:** TI3042 - Internet de las Cosas y Smart Devices (INACAP)  
-**Evaluación:** Evaluación 4 - Unidad 2 (Sumativa)
+**Asignatura:** TI3042 - Aplicaciones Móviles para IoT (INACAP)  
+**Evaluación:** Sumativa Unidad 3 - Integración de Smart Devices con Aplicaciones Externas (35%)
 
 ---
 
@@ -96,5 +96,6 @@ En este proyecto se desarrolló una solución integral de Internet de las Cosas 
 3. **Credenciales preconfiguradas en SQLite:**
    - **ADMIN:** Usuario admin | Clave 1234
    - **ADMIN:** Usuario sophia | Clave 1234
+   - **ADMIN:** Usuario ximena | Clave 1234
    - **USUARIO FINAL:** Usuario usuario | Clave 1234
    - **USUARIO FINAL:** Usuario cliente | Clave 1234

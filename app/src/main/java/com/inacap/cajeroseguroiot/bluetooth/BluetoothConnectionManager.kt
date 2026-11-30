@@ -110,6 +110,9 @@ class BluetoothConnectionManager(context: Context) {
         }
     }
 
+    private var lastConnectedDevice: BluetoothDevice? = null
+    private var isReconnecting = false
+
     /**
      * Inicia conexión inalámbrica Bluetooth RFCOMM con el módulo HC-05.
      * Incorpora reintentos robustos (Socket Inseguro -> Socket Seguro -> Reflection Canal 1)
@@ -117,6 +120,7 @@ class BluetoothConnectionManager(context: Context) {
      */
     @SuppressLint("MissingPermission")
     fun connectToDevice(device: BluetoothDevice) {
+        lastConnectedDevice = device
         disconnect()
         connectionStatus.value = ConnectionStatus.CONNECTING
         connectedDeviceName.value = device.name ?: device.address
@@ -243,6 +247,8 @@ class BluetoothConnectionManager(context: Context) {
                 withContext(Dispatchers.Main) {
                     logEvent("DESCONEXION_BT", "Pérdida de enlace con HC-05: ${e.message}")
                     disconnect()
+                    // Mecanismo de Reconexión Automática (Criterio 3.1.1.3)
+                    attemptAutoReconnect()
                 }
                 break
             }
@@ -397,6 +403,99 @@ class BluetoothConnectionManager(context: Context) {
 
         if (connectionStatus.value == ConnectionStatus.CONNECTED_SIMULATOR) {
             simulateArduinoActuatorResponse(command)
+        }
+
+        // Almacenamiento temporal cuando no hay conexión (Criterios 3.1.1.4 y 3.1.2.7)
+        if (connectionStatus.value == ConnectionStatus.DISCONNECTED) {
+            dbHelper.bufferOfflineEvent("ACTUATOR_COMMAND", command)
+            logEvent("OFFLINE_BUFFER", "Sin enlace: Comando '$command' guardado en SQLite local para sincronización diferida.")
+        }
+    }
+
+    /**
+     * Mecanismo de Reconexión Automática ante pérdida de enlace (Criterio 3.1.1.3).
+     * Aplica reintentos progresivos con retroceso exponencial.
+     */
+    @SuppressLint("MissingPermission")
+    fun attemptAutoReconnect() {
+        val target = lastConnectedDevice ?: return
+        if (isReconnecting) return
+        isReconnecting = true
+
+        scope.launch {
+            withContext(Dispatchers.Main) {
+                logEvent("RECONEXION_AUTO", "Iniciando protocolo de reconexión automática con ${target.name ?: target.address}...")
+            }
+
+            var reconnected = false
+            for (attempt in 1..3) {
+                withContext(Dispatchers.Main) {
+                    connectionStatus.value = ConnectionStatus.CONNECTING
+                    logEvent("RECONEXION_AUTO", "Intento $attempt de 3 para restablecer enlace con HC-05...")
+                }
+                delay(attempt * 2000L)
+
+                try {
+                    bluetoothAdapter?.cancelDiscovery()
+                    val clientSocket = target.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                    clientSocket.connect()
+                    socket = clientSocket
+                    inputStream = clientSocket.inputStream
+                    outputStream = clientSocket.outputStream
+
+                    withContext(Dispatchers.Main) {
+                        connectionStatus.value = ConnectionStatus.CONNECTED_BLUETOOTH
+                        connectedDeviceName.value = target.name ?: target.address
+                        logEvent("RECONEXION_AUTO", "¡Reconexión automática exitosa con ${target.name}!")
+                        triggerServoMovement("Reconexión automática restablecida")
+                        syncOfflineBufferedEvents()
+                    }
+                    reconnected = true
+                    listenForIncomingData()
+                    break
+                } catch (e: Exception) {
+                    // Intento fallido, continuará al siguiente intento
+                }
+            }
+
+            if (!reconnected) {
+                withContext(Dispatchers.Main) {
+                    disconnect()
+                    logEvent("RECONEXION_AUTO", "Límite de reconexión alcanzado (3 intentos). Pasando a modo de contingencia local.")
+                }
+            }
+            isReconnecting = false
+        }
+    }
+
+    /**
+     * Sincronización de eventos acumulados en el almacenamiento temporal (Criterio 3.1.2.7).
+     * Transmite los comandos pendientes una vez restablecido el canal inalámbrico.
+     */
+    fun syncOfflineBufferedEvents() {
+        scope.launch(Dispatchers.IO) {
+            val pending = dbHelper.getPendingOfflineEvents()
+            if (pending.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    logEvent("SYNC_OFFLINE", "Detectados ${pending.size} comando(s) en búfer temporal. Sincronizando...")
+                }
+                val syncedIds = mutableListOf<Int>()
+                for ((id, _, payload) in pending) {
+                    try {
+                        val secureFrame = Iso27400SecurityManager.buildSecureFrame(payload)
+                        outputStream?.write(secureFrame.toByteArray(Charsets.US_ASCII))
+                        outputStream?.flush()
+                        syncedIds.add(id)
+                        delay(60)
+                    } catch (e: Exception) {
+                        break
+                    }
+                }
+                dbHelper.markEventsAsSynced(syncedIds)
+                withContext(Dispatchers.Main) {
+                    logEvent("SYNC_OFFLINE", "Sincronización diferida completada con éxito (${syncedIds.size}/${pending.size} enviados).")
+                }
+            }
         }
     }
 

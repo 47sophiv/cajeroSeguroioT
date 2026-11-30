@@ -39,6 +39,14 @@ class AtmDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         const val COL_DETAILS = "details"
         const val COL_INTEGRITY_HASH = "integrity_hash"
 
+        // Tabla Almacenamiento Temporal Offline (Criterios 3.1.1.4 y 3.1.2.7)
+        const val TABLE_OFFLINE_BUFFER = "offline_sync_buffer"
+        const val COL_OFFLINE_ID = "id"
+        const val COL_OFFLINE_TIMESTAMP = "timestamp"
+        const val COL_OFFLINE_TYPE = "event_type"
+        const val COL_OFFLINE_PAYLOAD = "payload"
+        const val COL_OFFLINE_SYNCED = "is_synced"
+
         private var instance: AtmDatabaseHelper? = null
 
         @Synchronized
@@ -85,9 +93,22 @@ class AtmDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         """.trimIndent()
         db.execSQL(createAuditTable)
 
+        // Crear tabla de almacenamiento temporal para sincronización diferida (Criterios 3.1.1.4 y 3.1.2.7)
+        val createOfflineTable = """
+            CREATE TABLE IF NOT EXISTS $TABLE_OFFLINE_BUFFER (
+                $COL_OFFLINE_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_OFFLINE_TIMESTAMP TEXT NOT NULL,
+                $COL_OFFLINE_TYPE TEXT NOT NULL,
+                $COL_OFFLINE_PAYLOAD TEXT NOT NULL,
+                $COL_OFFLINE_SYNCED INTEGER DEFAULT 0
+            )
+        """.trimIndent()
+        db.execSQL(createOfflineTable)
+
         // Insertar usuarios iniciales por defecto (Requerimiento docente: ADMIN y USUARIO FINAL)
         insertInitialUser(db, "admin", "1234", "ADMIN")
         insertInitialUser(db, "sophia", "1234", "ADMIN")
+        insertInitialUser(db, "ximena", "1234", "ADMIN")
         insertInitialUser(db, "usuario", "1234", "USUARIO FINAL")
         insertInitialUser(db, "cliente", "1234", "USUARIO FINAL")
 
@@ -318,5 +339,57 @@ class AtmDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         }
         cursor.close()
         return list
+    }
+
+    /**
+     * Almacenamiento temporal de datos (Offline Buffer) - Criterios 3.1.1.4 y 3.1.2.7.
+     * Encola eventos cuando no hay conexión para sincronizarlos al restablecer el enlace.
+     */
+    fun bufferOfflineEvent(eventType: String, payload: String): Long {
+        val db = writableDatabase
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+        val values = ContentValues().apply {
+            put(COL_OFFLINE_TIMESTAMP, time)
+            put(COL_OFFLINE_TYPE, eventType)
+            put(COL_OFFLINE_PAYLOAD, payload)
+            put(COL_OFFLINE_SYNCED, 0)
+        }
+        val id = db.insert(TABLE_OFFLINE_BUFFER, null, values)
+        insertAudit("OFFLINE_BUFFER", "Evento guardado en búfer local (ID: $id, Tipo: $eventType)")
+        return id
+    }
+
+    fun getPendingOfflineEvents(): List<Triple<Int, String, String>> {
+        val list = mutableListOf<Triple<Int, String, String>>()
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT $COL_OFFLINE_ID, $COL_OFFLINE_TYPE, $COL_OFFLINE_PAYLOAD FROM $TABLE_OFFLINE_BUFFER WHERE $COL_OFFLINE_SYNCED = 0 ORDER BY $COL_OFFLINE_ID ASC", null)
+        cursor.use {
+            while (it.moveToNext()) {
+                list.add(Triple(it.getInt(0), it.getString(1), it.getString(2)))
+            }
+        }
+        return list
+    }
+
+    fun markEventsAsSynced(ids: List<Int>): Int {
+        if (ids.isEmpty()) return 0
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(COL_OFFLINE_SYNCED, 1)
+        }
+        val placeholders = ids.joinToString(",") { "?" }
+        val args = ids.map { it.toString() }.toTypedArray()
+        val count = db.update(TABLE_OFFLINE_BUFFER, values, "$COL_OFFLINE_ID IN ($placeholders)", args)
+        insertAudit("OFFLINE_SYNC", "$count evento(s) sincronizados con éxito hacia el dispositivo IoT / almacenamiento.")
+        return count
+    }
+
+    fun getPendingOfflineCount(): Int {
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT COUNT(*) FROM $TABLE_OFFLINE_BUFFER WHERE $COL_OFFLINE_SYNCED = 0", null)
+        cursor.use {
+            if (it.moveToFirst()) return it.getInt(0)
+        }
+        return 0
     }
 }

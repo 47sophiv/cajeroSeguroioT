@@ -1,8 +1,8 @@
 /*
   Proyecto: Cajero Automático Seguro IoT - Módulo Wi-Fi ESP32
-  Asignatura: TI3042 - Internet de las Cosas y Smart Devices (INACAP)
-  Estudiante: Sophia Caro
-  Unidad 2: Modelo Híbrido Inalámbrico (Bluetooth HC-05 Local + Wi-Fi ESP32 Remoto)
+  Asignatura: TI3042 - Aplicaciones Móviles para IoT (INACAP)
+  Integrantes: Sophia Caro - Ximena Ortiz (Evaluación Grupal)
+  Unidad 3: Integración de Smart Devices con Aplicaciones Externas (Sumativa 35%)
   
   Descripción del módulo ESP32:
   Este sketch implementa el Gateway Wi-Fi para el rol de "Supervisor Remoto" (Criterio 2.1.2.5).
