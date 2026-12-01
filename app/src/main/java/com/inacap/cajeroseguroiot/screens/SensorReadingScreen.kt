@@ -59,7 +59,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Visualización en tiempo real de datos de sensores Arduino (Criterio 2.1.1.2 y 2.1.4)",
+            text = "Lectura en tiempo real de sensores y actuadores en ESP32 (Wi-Fi / HC-05)",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
@@ -86,7 +86,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (isRealtime) "Recepción continua activa vía Bluetooth" else "Monitoreo en pausa",
+                        text = if (isRealtime) "Lectura continua activa desde ESP32" else "Monitoreo en pausa",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isRealtime) BankSuccess else TextSecondary
                     )
@@ -120,7 +120,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "DISPLAY LCD 16x2 (ARDUINO)",
+                        text = "DISPLAY LCD 16x2 (ESP32)",
                         color = Color(0xFF86EFAC),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace
@@ -179,7 +179,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Bus SPI en Pines 9-13 Arduino",
+                            text = "Bus SPI ESP32 (GPIO 5, 18, 19, 22, 23)",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -237,7 +237,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Ingreso de Clave PIN Secreta",
+                            text = "Conectado a ESP32 • Ingreso de PIN",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -319,7 +319,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Lectura de Servomotor, 2 Pines y Sensibilidad",
+                    text = "Lectura ESP32: Servomotor, 2 Pines y Sensibilidad",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -391,7 +391,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Pin 1: ${if (pin1On) "ON" else "OFF"}",
+                                text = "GPIO 2: ${if (pin1On) "ON" else "OFF"}",
                                 fontWeight = FontWeight.Bold,
                                 color = if (pin1On) Color(0xFFEF4444) else TextSecondary,
                                 style = MaterialTheme.typography.bodySmall
@@ -417,7 +417,7 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Pin 2: ${if (pin2On) "ON" else "OFF"}",
+                                text = "GPIO 15: ${if (pin2On) "ON" else "OFF"}",
                                 fontWeight = FontWeight.Bold,
                                 color = if (pin2On) Color(0xFF3B82F6) else TextSecondary,
                                 style = MaterialTheme.typography.bodySmall

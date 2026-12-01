@@ -38,7 +38,7 @@ fun SimulatorHardwareCard(btManager: BluetoothConnectionManager) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Simulador de Sensores Físicos",
+                    text = "Simulador de Hardware ESP32",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )

@@ -71,7 +71,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Envío de datos hacia actuadores IoT mediante elementos interactivos (Criterio 2.1.1.2)",
+            text = "Control inalámbrico de actuadores en ESP32 vía Wi-Fi y HC-05",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
@@ -96,7 +96,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "PANTALLA LCD 16x2 EN VIVO",
+                        text = "PANTALLA LCD 16x2 (ESP32)",
                         color = Color(0xFF86EFAC),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace
@@ -138,7 +138,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Alerta de Sirena (2 Pines) y Cierre de Sesión",
+                    text = "Alerta de Sirena ESP32 (2 Pines) y Cierre de Sesión",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (isSirenActive) BankAlert else MaterialTheme.colorScheme.onSurface
@@ -175,7 +175,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Pin 1 (${if (pin1On) "ON" else "OFF"})",
+                                    text = "GPIO 2 (${if (pin1On) "ON" else "OFF"})",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = if (pin1On) Color(0xFFEF4444) else TextSecondary
@@ -207,7 +207,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Pin 2 (${if (pin2On) "ON" else "OFF"})",
+                                    text = "GPIO 15 (${if (pin2On) "ON" else "OFF"})",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = if (pin2On) Color(0xFF3B82F6) else TextSecondary
@@ -408,7 +408,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Actuador de compuerta en Pin 8 de Arduino",
+                            text = "Actuador de compuerta en GPIO 4 del ESP32",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -585,7 +585,7 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Autorizar Retiro Vía Bluetooth",
+                        text = "Autorizar Retiro Vía ESP32 / BT",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -602,12 +602,12 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Consola de Comandos hacia Arduino",
+                    text = "Consola de Comandos hacia ESP32",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Permite enviar órdenes personalizadas al microcontrolador.",
+                    text = "Envía órdenes personalizadas al microcontrolador ESP32.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

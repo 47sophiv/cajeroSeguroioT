@@ -103,13 +103,13 @@ fun InterconnectionScreen(btManager: BluetoothConnectionManager) {
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Dispositivo 1: Operador Local Cajero (Canal Bluetooth HC-05)",
+                            text = "Dispositivo 1: Operador Local ESP32 (Bluetooth HC-05)",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodyMedium,
                             color = BankPrimary
                         )
                         Text(
-                            text = "Enlazado directamente al Arduino Uno vía Bluetooth SPP / RFCOMM. Lee en tiempo real el sensor RFID-RC522 y teclado 4x4, y proyecta la réplica del LCD.",
+                            text = "Enlazado al ESP32 mediante el módulo HC-05 (UART2 GPIO 16/17). Lee RFID-RC522, teclado 4x4, 2 pines y la LCD del ESP32.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -132,7 +132,7 @@ fun InterconnectionScreen(btManager: BluetoothConnectionManager) {
                             color = BankAccentTeal
                         )
                         Text(
-                            text = "Enlazado mediante Wi-Fi TCP/IP hacia el microcontrolador ESP32. Supervisa telemetría en vivo, autoriza retiros y ejecuta bloqueos de emergencia a distancia (Modelo Híbrido BT + Wi-Fi).",
+                            text = "Enlazado por Wi-Fi HTTP al Access Point del ESP32 (192.168.4.1). Lee /telemetry en vivo, modifica sensibilidad y ejecuta alertas de sirena.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

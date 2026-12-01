@@ -53,7 +53,7 @@ fun ConnectionScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Estado de Enlace IoT",
+                        text = "Estado de Enlace IoT (ESP32)",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -132,7 +132,7 @@ fun ConnectionScreen(
                         onClick = { btManager.startSimulatorMode() },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Modo Simulación")
+                        Text("Simulador ESP32")
                     }
                 }
             }
@@ -211,7 +211,7 @@ fun ConnectionScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Supervisión remota y telemetría IP (Criterio 2.1.2.5)",
+                            text = "Conexión Wi-Fi TCP/IP directa hacia placa ESP32 (Puerto 80)",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -293,13 +293,13 @@ fun ConnectionScreen(
 
         // 3. Canal Bluetooth HC-05 (Operador Local en el Cajero)
         Text(
-            text = "Canal Bluetooth: HC-05 (Operador Local)",
+            text = "Canal Bluetooth: HC-05 conectado a ESP32",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Conexión en proximidad física directa (SPP RFCOMM - 9600 baudios)",
+            text = "Módulo HC-05 en UART2 del ESP32 (GPIO 16/17 - 9600 baudios)",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
@@ -324,7 +324,7 @@ fun ConnectionScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Vincule su módulo HC-05 en Ajustes de Android o use el 'Modo Simulación'.",
+                        text = "Vincule el módulo HC-05 del ESP32 en Ajustes o use 'Simulador ESP32'.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

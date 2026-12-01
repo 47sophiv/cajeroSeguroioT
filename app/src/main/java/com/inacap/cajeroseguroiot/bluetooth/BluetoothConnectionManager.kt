@@ -219,8 +219,8 @@ class BluetoothConnectionManager(context: Context) {
     fun startSimulatorMode() {
         disconnect()
         connectionStatus.value = ConnectionStatus.CONNECTED_SIMULATOR
-        connectedDeviceName.value = "Simulador IoT Arduino HC-05"
-        logEvent("SIMULADOR", "Modo Simulador de Prototipo IoT Activado.")
+        connectedDeviceName.value = "Simulador IoT ESP32 (Wi-Fi / HC-05)"
+        logEvent("SIMULADOR", "Modo Simulador ESP32 IoT Activado.")
         resetAtmState()
         // Mostrar en LCD y mover servomotor al conectar modo simulador
         triggerServoMovement(
@@ -734,7 +734,7 @@ class BluetoothConnectionManager(context: Context) {
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Dispensando..."
                 atmStateDescription.value = "Actuador SG90 abierto a 180°. Dinero dispensado."
-                logEvent("ARDUINO_SIM", "Servomotor giró a 180° (Compuerta abierta).")
+                logEvent("ESP32_SIM", "Servomotor giró a 180° (Compuerta abierta).")
                 scope.launch {
                     delay(3.seconds)
                     withContext(Dispatchers.Main) {
@@ -746,30 +746,30 @@ class BluetoothConnectionManager(context: Context) {
                 }
             }
             cmd == "SERVO_CONNECT" -> {
-                logEvent("ARDUINO_SIM", "LCD: BT Conectado OK | Servomotor activado.")
+                logEvent("ESP32_SIM", "LCD: BT Conectado OK | Servomotor activado.")
             }
             cmd == "WIFI_CONNECT" -> {
                 logEvent("ESP32_SIM", "LCD: WiFi Conectado | Servomotor activado.")
             }
             cmd.startsWith("USER_LOGIN:") -> {
                 val user = cmd.removePrefix("USER_LOGIN:")
-                logEvent("ARDUINO_SIM", "LCD muestra 'Bienvenido $user' | Servomotor activado.")
+                logEvent("ESP32_SIM", "LCD muestra 'Bienvenido $user' | Servomotor activado.")
             }
             cmd.startsWith("SET_SENSITIVITY:") -> {
                 val valStr = cmd.removePrefix("SET_SENSITIVITY:")
-                logEvent("ARDUINO_SIM", "Sensibilidad actualizada a $valStr% en hardware y LCD.")
+                logEvent("ESP32_SIM", "Sensibilidad actualizada a $valStr% en hardware y LCD.")
             }
             cmd == "EMIT_ALERT" -> {
-                logEvent("ARDUINO_SIM", "Sirena activa en 2 pines + servo izquierda (0°) + LCD Sesion Cerrada.")
+                logEvent("ESP32_SIM", "Sirena activa en 2 pines + servo izquierda (0°) + LCD Sesion Cerrada.")
             }
             cmd == "STOP_ALERT" -> {
-                logEvent("ARDUINO_SIM", "Sirena de 2 pines detenida.")
+                logEvent("ESP32_SIM", "Sirena de 2 pines detenida.")
             }
             cmd == "SESSION_CLOSED" -> {
-                logEvent("ARDUINO_SIM", "Sesión cerrada: Servomotor a la izquierda (0°) y LCD actualizado.")
+                logEvent("ESP32_SIM", "Sesión cerrada: Servomotor a la izquierda (0°) y LCD actualizado.")
             }
             cmd.startsWith("SET_PIN:") -> {
-                logEvent("ARDUINO_SIM", "Estado de pin digital actualizado ($cmd).")
+                logEvent("ESP32_SIM", "Estado de pin digital actualizado ($cmd).")
             }
             cmd == "SERVO_IDLE" -> {
                 servoAngle.intValue = 90
@@ -825,10 +825,10 @@ class BluetoothConnectionManager(context: Context) {
                 atmStateDescription.value = "Servomotor ajustado a $angle° (Control Slider)."
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Servo: $angle deg"
-                logEvent("ARDUINO_SIM", "Servomotor SG90 giró a $angle° mediante Slider.")
+                logEvent("ESP32_SIM", "Servomotor SG90 giró a $angle° mediante Slider.")
             }
             cmd.startsWith("PING:") -> {
-                logEvent("ARDUINO_SIM", "Pong respuesta a trama ${cmd.removePrefix("PING:")}")
+                logEvent("ESP32_SIM", "Pong respuesta a trama ${cmd.removePrefix("PING:")}")
             }
         }
     }

@@ -9,7 +9,7 @@
 
 ## 1. Descripción del Proyecto y Retroalimentación Implementada
 
-En este proyecto se desarrolló una solución integral de Internet de las Cosas (IoT) y ciberseguridad industrial para un prototipo de Cajero Automático Seguro. La solución integra una aplicación móvil Android nativa desarrollada en Kotlin y Jetpack Compose (Material Design 3), comunicada con un sistema embebido híbrido compuesto por un Arduino Uno (Bluetooth HC-05) y un ESP32 (Gateway Wi-Fi).
+En este proyecto se desarrolló una solución integral de Internet de las Cosas (IoT) y ciberseguridad industrial para un prototipo de Cajero Automático Seguro. La solución integra una aplicación móvil Android nativa desarrollada en Kotlin y Jetpack Compose (Material Design 3), comunicada con un sistema embebido basado en ESP32 (Wi-Fi integrado + módulo Bluetooth HC-05, lector RFID-RC522, pantalla LCD 16x2, teclado matricial 4x4, servomotor SG90 y 2 pines de sirena).
 
 ### Mejoras Incorporadas según Retroalimentación Docente:
 1. **Base de Datos SQLite Real (AtmDatabaseHelper.kt):**
@@ -76,10 +76,14 @@ En este proyecto se desarrolló una solución integral de Internet de las Cosas 
 * **Pantalla LCD 16x2:** Pines digitales 2 al 7.
 * **Teclado Matricial 4x4:** Pines digitales y analógicos de entrada.
 
-### 2. ESP32 (Gateway Wi-Fi para Supervisor Remoto):
+### 2. ESP32 (Controlador Principal Wi-Fi + Periféricos):
 * **Modo AP Wi-Fi:** SSID ESP32_CAJERO_GATEWAY | IP por defecto: 192.168.4.1.
-* **Servidor Web HTTP:** Puerto 80 (endpoints /telemetry, /command, /ping).
-* **Enlace UART con Arduino Uno:** Pines 16 (RX2) y 17 (TX2) a 9600 baudios.
+* **Servidor Web HTTP:** Puerto 80 (endpoints `/telemetry`, `/command`, `/ping`).
+* **Bluetooth HC-05 en UART2:** GPIO 16 (RX2) y GPIO 17 (TX2) a 9600 baudios.
+* **Lector RFID-RC522 (SPI):** SS GPIO 5, RST GPIO 22, SCK GPIO 18, MISO GPIO 19, MOSI GPIO 23.
+* **Pantalla LCD 16x2:** RS GPIO 13, E GPIO 21, D4 GPIO 14, D5 GPIO 27, D6 GPIO 26, D7 GPIO 25.
+* **Servomotor SG90:** GPIO 4 (PWM LEDC).
+* **2 Pines de Sirena:** GPIO 2 y GPIO 15.
 
 ---
 

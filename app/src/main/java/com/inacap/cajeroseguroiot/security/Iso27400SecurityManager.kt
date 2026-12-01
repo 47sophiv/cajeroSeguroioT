@@ -43,7 +43,7 @@ object Iso27400SecurityManager {
             code = "BR-01",
             breachName = "Intercepción de datos por Bluetooth",
             severity = "Alta",
-            attackVector = "Alguien cercano podría intentar capturar los datos inalámbricos que viajan entre el celular y el Arduino.",
+            attackVector = "Alguien cercano podría intentar capturar los datos inalámbricos que viajan entre el celular y el ESP32.",
             technicalMitigation = "No mandamos el PIN en texto plano por el aire. Usamos un hash SHA-256 con Salt y sumas de verificación para asegurar que nadie altere los datos.",
             isoControl = "ISO 27400 Cláusula 7.1: Protección de datos en tránsito."
         ),
