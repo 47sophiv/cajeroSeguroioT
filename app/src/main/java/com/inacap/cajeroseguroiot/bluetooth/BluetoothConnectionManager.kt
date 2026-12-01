@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.inacap.cajeroseguroiot.database.AtmDatabaseHelper
 import com.inacap.cajeroseguroiot.security.Iso27400SecurityManager
 import kotlinx.coroutines.*
+import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -75,10 +76,17 @@ class BluetoothConnectionManager(context: Context) {
     val atmStateDescription = mutableStateOf("BANCO INACAP - Inserte Tarjeta")
     val isAtmLocked = mutableStateOf(false)
 
-    // Estado del Actuador (Servomotor SG90 y LCD)
-    val servoAngle = mutableIntStateOf(90) // 90° Reposo, 180° Dispensador abierto, 0° Alerta
+    // Estado del Actuador (Servomotor SG90, LCD y 2 Pines de Alerta/Sirena)
+    val servoAngle = mutableIntStateOf(90) // 90° Reposo, 180° Dispensador abierto, 0° Alerta/Izquierda
     val lcdLine1 = mutableStateOf("BANCO INACAP")
     val lcdLine2 = mutableStateOf("Inserte Tarjeta")
+    val pin1State = mutableStateOf(false)
+    val pin2State = mutableStateOf(false)
+    val isSirenActive = mutableStateOf(false)
+    val atmSensitivity = mutableIntStateOf(50) // Sensibilidad del cajero (0% a 100%)
+    val currentUsername = mutableStateOf("")
+    val isSessionActive = mutableStateOf(false)
+    val isEsp32HardwareReachable = mutableStateOf(false)
 
     // Rol de usuario (Operador / Supervisor Remoto) y control de monitoreo
     val currentRole = mutableStateOf("Operador")
@@ -95,6 +103,10 @@ class BluetoothConnectionManager(context: Context) {
     private var inputStream: InputStream? = null
     private var outputStream: OutputStream? = null
     private var workerJob: Job? = null
+    private var sirenJob: Job? = null
+    private var wifiPollingJob: Job? = null
+    private var servoResetJob: Job? = null
+    private var lastHardwarePinsUpdateMs: Long = 0L
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     @SuppressLint("MissingPermission")
@@ -168,10 +180,20 @@ class BluetoothConnectionManager(context: Context) {
                 outputStream = clientSocket.outputStream
 
                 withContext(Dispatchers.Main) {
-                    connectionStatus.value = ConnectionStatus.CONNECTED_BLUETOOTH
+                    connectionStatus.value = if (isWifiConnected.value) {
+                        ConnectionStatus.CONNECTED_HYBRID
+                    } else {
+                        ConnectionStatus.CONNECTED_BLUETOOTH
+                    }
                     logEvent("CONEXION_BT", "¡Conectado exitosamente a ${device.name}!")
-                    // Requerimiento: una vez conectado el servomotor se tiene que mover
-                    triggerServoMovement("Conexión Bluetooth HC-05 establecida")
+                    // Mostrar en LCD y mover servomotor al conectar por Bluetooth HC-05
+                    triggerServoMovement(
+                        reason = "Conexión Bluetooth HC-05 establecida",
+                        command = "SERVO_CONNECT",
+                        lcdTitle = "Bluetooth HC-05",
+                        lcdSubtitle = "BT Conectado OK",
+                        restoreDefaultLcd = false
+                    )
                 }
 
                 // Hilo de lectura continua de telemetría de sensores
@@ -200,8 +222,14 @@ class BluetoothConnectionManager(context: Context) {
         connectedDeviceName.value = "Simulador IoT Arduino HC-05"
         logEvent("SIMULADOR", "Modo Simulador de Prototipo IoT Activado.")
         resetAtmState()
-        // Requerimiento: una vez conectado el servomotor se tiene que mover
-        triggerServoMovement("Modo Simulador activado")
+        // Mostrar en LCD y mover servomotor al conectar modo simulador
+        triggerServoMovement(
+            reason = "Modo Simulador activado",
+            command = "SERVO_CONNECT",
+            lcdTitle = "Bluetooth HC-05",
+            lcdSubtitle = "BT Conectado OK",
+            restoreDefaultLcd = false
+        )
     }
 
     fun disconnect() {
@@ -214,8 +242,13 @@ class BluetoothConnectionManager(context: Context) {
         socket = null
         inputStream = null
         outputStream = null
-        connectionStatus.value = ConnectionStatus.DISCONNECTED
-        connectedDeviceName.value = "Ninguno"
+        if (isWifiConnected.value) {
+            connectionStatus.value = ConnectionStatus.CONNECTED_WIFI_ESP32
+            connectedDeviceName.value = "ESP32-GATEWAY (${esp32IpAddress.value}:${esp32Port.intValue})"
+        } else {
+            connectionStatus.value = ConnectionStatus.DISCONNECTED
+            connectedDeviceName.value = "Ninguno"
+        }
     }
 
     /**
@@ -225,7 +258,8 @@ class BluetoothConnectionManager(context: Context) {
         val buffer = ByteArray(1024)
         val sb = StringBuilder()
 
-        while (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH) {
+        while (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH ||
+               connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID) {
             try {
                 val bytes = inputStream?.read(buffer) ?: -1
                 if (bytes > 0) {
@@ -326,6 +360,39 @@ class BluetoothConnectionManager(context: Context) {
                 val angle = rawMessage.removePrefix("SENS:SERVO:STATE:").toIntOrNull() ?: 90
                 servoAngle.intValue = angle
             }
+            rawMessage.startsWith("SENS:PINS:") -> {
+                val parts = rawMessage.removePrefix("SENS:PINS:").split(":")
+                val p1 = parts.getOrNull(0) == "1"
+                val p2 = parts.getOrNull(1) == "1"
+                lastHardwarePinsUpdateMs = System.currentTimeMillis()
+                pin1State.value = p1
+                pin2State.value = p2
+            }
+            rawMessage.startsWith("SENS:SIREN:") -> {
+                val active = rawMessage.removePrefix("SENS:SIREN:").trim() == "1"
+                isSirenActive.value = active
+                if (!active) {
+                    sirenJob?.cancel()
+                    pin1State.value = false
+                    pin2State.value = false
+                }
+            }
+            rawMessage.startsWith("SENS:SENSITIVITY:") -> {
+                val value = rawMessage.removePrefix("SENS:SENSITIVITY:").trim().toIntOrNull()
+                if (value != null) {
+                    atmSensitivity.intValue = value.coerceIn(0, 100)
+                }
+            }
+            rawMessage.startsWith("SENS:LCD:") -> {
+                val content = rawMessage.removePrefix("SENS:LCD:")
+                val lines = content.split("|")
+                if (lines.isNotEmpty() && lines[0].isNotBlank()) {
+                    lcdLine1.value = lines[0]
+                }
+                if (lines.size > 1) {
+                    lcdLine2.value = lines[1]
+                }
+            }
         }
     }
 
@@ -335,29 +402,171 @@ class BluetoothConnectionManager(context: Context) {
      * - Se ejecuta cuando se establece una conexión ("una vez conectado igual")
      * Gira a 180° y tras 2.5 segundos retorna a 90° reposo.
      */
-    fun triggerServoMovement(reason: String) {
+    fun triggerServoMovement(
+        reason: String,
+        command: String = "SERVO_OPEN",
+        lcdTitle: String = "BANCO INACAP",
+        lcdSubtitle: String? = "180° - Concedido",
+        restoreDefaultLcd: Boolean = true
+    ) {
         logEvent("ACTUADOR_SERVO", "Orden de movimiento del servomotor: $reason", isActuatorCommand = true)
         dbHelper.insertAudit("SERVO_TRIGGER", "Movimiento de servomotor por: $reason")
 
         // Enviar orden física por canal inalámbrico (Bluetooth HC-05 / Wi-Fi ESP32)
-        sendActuatorCommand("SERVO_OPEN")
+        sendActuatorCommand(command)
 
         // Animar la interfaz de usuario reactiva y la pantalla LCD virtual
-        scope.launch {
+        servoResetJob?.cancel()
+        servoResetJob = scope.launch {
             withContext(Dispatchers.Main) {
                 servoAngle.intValue = 180
                 atmStateDescription.value = "Servomotor en movimiento (180°): $reason"
-                lcdLine1.value = "BANCO INACAP"
-                lcdLine2.value = "180° - Concedido"
+                lcdLine1.value = lcdTitle
+                if (lcdSubtitle != null) {
+                    lcdLine2.value = lcdSubtitle
+                }
             }
             delay(2500)
             withContext(Dispatchers.Main) {
                 servoAngle.intValue = 90
                 atmStateDescription.value = "Servomotor en posición de reposo (90°)."
-                lcdLine1.value = "BANCO INACAP"
-                lcdLine2.value = "Inserte Tarjeta"
+                if (restoreDefaultLcd) {
+                    lcdLine1.value = "BANCO INACAP"
+                    lcdLine2.value = "Inserte Tarjeta"
+                }
             }
         }
+    }
+
+    /**
+     * Se ejecuta al iniciar sesión exitosamente:
+     * Muestra "Bienvenido <usuario>" en la pantalla LCD y activa el servomotor.
+     */
+    fun onUserLogin(username: String, role: String) {
+        currentUsername.value = username
+        currentRole.value = role
+        isSessionActive.value = true
+        isSirenActive.value = false
+        sirenJob?.cancel()
+        pin1State.value = false
+        pin2State.value = false
+
+        val welcomeMsg = "Bienvenido $username"
+        logEvent("LOGIN_LCD", "Sesión iniciada: $welcomeMsg (Rol: $role)", isActuatorCommand = true)
+        dbHelper.insertAudit("USER_LOGIN", "LCD muestra '$welcomeMsg' para rol $role")
+
+        triggerServoMovement(
+            reason = "Ingreso de usuario '$username' (Rol: $role)",
+            command = "USER_LOGIN:$username",
+            lcdTitle = "BANCO INACAP",
+            lcdSubtitle = welcomeMsg,
+            restoreDefaultLcd = false
+        )
+    }
+
+    /**
+     * Modifica la sensibilidad del cajero (0% a 100%) y actualiza la pantalla LCD.
+     */
+    fun updateAtmSensitivity(sensitivity: Int) {
+        val clamped = sensitivity.coerceIn(0, 100)
+        atmSensitivity.intValue = clamped
+        val levelLabel = when {
+            clamped <= 33 -> "Baja"
+            clamped <= 66 -> "Media"
+            else -> "Alta"
+        }
+        val lcdText = "$levelLabel ($clamped%)"
+        lcdLine1.value = "Sensibilidad ATM"
+        lcdLine2.value = lcdText
+        atmStateDescription.value = "Sensibilidad del cajero modificada a $clamped% ($levelLabel)."
+        logEvent("SENSIBILIDAD", "Sensibilidad modificada: $clamped% ($levelLabel)", isActuatorCommand = true)
+        dbHelper.insertAudit("SENSITIVITY_CHANGE", "Sensibilidad del cajero ajustada a $clamped% ($levelLabel)")
+        sendActuatorCommand("SET_SENSITIVITY:$clamped")
+    }
+
+    /**
+     * Emite alerta de seguridad:
+     * - Los 2 pines se turnan para parpadear simulando una sirena
+     * - El servomotor gira hacia la izquierda (0°) indicando que se cerró la sesión
+     * - La pantalla LCD muestra "Sesion Cerrada"
+     */
+    fun emitAlert() {
+        servoResetJob?.cancel()
+        sirenJob?.cancel()
+        isSirenActive.value = true
+        isSessionActive.value = false
+        servoAngle.intValue = 0
+        lcdLine1.value = "ALERTA SIRENA"
+        lcdLine2.value = "Sesion Cerrada"
+        atmStateDescription.value = "ALERTA EMITIDA: Pines parpadeando en sirena | Servo izquierda (0°) - Sesión Cerrada"
+
+        logEvent("EMIT_ALERT", "Alerta emitida: Sirena 2 pines activa y servo a la izquierda (0° - Sesión Cerrada)", isActuatorCommand = true)
+        dbHelper.insertAudit("EMIT_ALERT", "Botón Emitir Alerta activado: sirena 2 pines + servo izquierda (0°) + Sesión Cerrada")
+
+        sendActuatorCommand("EMIT_ALERT")
+
+        sirenJob = scope.launch {
+            var toggle = true
+            while (isActive && isSirenActive.value) {
+                val now = System.currentTimeMillis()
+                // Si el hardware real no envió estado de pines en los últimos 500ms, alternar visualmente en la app
+                if (now - lastHardwarePinsUpdateMs > 500L) {
+                    withContext(Dispatchers.Main) {
+                        pin1State.value = toggle
+                        pin2State.value = !toggle
+                    }
+                }
+                toggle = !toggle
+                delay(300)
+            }
+        }
+    }
+
+    /**
+     * Detiene el parpadeo de sirena de los 2 pines.
+     */
+    fun stopAlert() {
+        sirenJob?.cancel()
+        isSirenActive.value = false
+        pin1State.value = false
+        pin2State.value = false
+        atmStateDescription.value = "Sirena detenida. Pines en reposo (OFF)."
+        logEvent("STOP_ALERT", "Sirena de 2 pines desactivada.", isActuatorCommand = true)
+        sendActuatorCommand("STOP_ALERT")
+    }
+
+    /**
+     * Control manual de cada uno de los 2 pines digitales.
+     */
+    fun togglePin(pinNumber: Int, enabled: Boolean) {
+        if (isSirenActive.value) {
+            sirenJob?.cancel()
+            isSirenActive.value = false
+        }
+        if (pinNumber == 1) {
+            pin1State.value = enabled
+        } else if (pinNumber == 2) {
+            pin2State.value = enabled
+        }
+        logEvent("PIN_CTRL", "Pin $pinNumber cambiado a ${if (enabled) "HIGH (ON)" else "LOW (OFF)"}", isActuatorCommand = true)
+        sendActuatorCommand("SET_PIN:$pinNumber:${if (enabled) 1 else 0}")
+    }
+
+    /**
+     * Notifica cierre de sesión moviendo el servomotor hacia la izquierda (0°) y actualizando la LCD.
+     */
+    fun notifySessionClosed() {
+        sirenJob?.cancel()
+        servoResetJob?.cancel()
+        isSirenActive.value = false
+        isSessionActive.value = false
+        pin1State.value = false
+        pin2State.value = false
+        servoAngle.intValue = 0
+        lcdLine1.value = "BANCO INACAP"
+        lcdLine2.value = "Sesion Cerrada"
+        atmStateDescription.value = "Sesión cerrada: Servomotor a la izquierda (0°)."
+        sendActuatorCommand("SESSION_CLOSED")
     }
 
     /**
@@ -383,23 +592,27 @@ class BluetoothConnectionManager(context: Context) {
 
         // Transmisión por Wi-Fi ESP32 Gateway
         if (connectionStatus.value == ConnectionStatus.CONNECTED_WIFI_ESP32 || connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID) {
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val ip = esp32IpAddress.value
-                    val port = esp32Port.intValue
-                    val url = java.net.URL("http://$ip:$port/command")
-                    val conn = url.openConnection() as java.net.HttpURLConnection
-                    conn.requestMethod = "POST"
-                    conn.doOutput = true
-                    conn.connectTimeout = 1500
-                    conn.readTimeout = 1500
-                    val postData = "frame=" + java.net.URLEncoder.encode(secureFrame, "UTF-8")
-                    conn.outputStream.use { os ->
-                        os.write(postData.toByteArray(Charsets.UTF_8))
-                    }
-                    val code = conn.responseCode
-                    conn.disconnect()
-                } catch (_: Exception) {}
+            if (isEsp32HardwareReachable.value) {
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val ip = esp32IpAddress.value
+                        val port = esp32Port.intValue
+                        val url = URL("http://$ip:$port/command")
+                        val conn = url.openConnection() as HttpURLConnection
+                        conn.requestMethod = "POST"
+                        conn.doOutput = true
+                        conn.connectTimeout = 1500
+                        conn.readTimeout = 1500
+                        val postData = "frame=" + java.net.URLEncoder.encode(secureFrame, "UTF-8")
+                        conn.outputStream.use { os ->
+                            os.write(postData.toByteArray(Charsets.UTF_8))
+                        }
+                        conn.responseCode
+                        conn.disconnect()
+                    } catch (_: Exception) {}
+                }
+            } else if (connectionStatus.value == ConnectionStatus.CONNECTED_WIFI_ESP32) {
+                simulateArduinoActuatorResponse(command)
             }
         }
 
@@ -446,10 +659,20 @@ class BluetoothConnectionManager(context: Context) {
                     outputStream = clientSocket.outputStream
 
                     withContext(Dispatchers.Main) {
-                        connectionStatus.value = ConnectionStatus.CONNECTED_BLUETOOTH
+                        connectionStatus.value = if (isWifiConnected.value) {
+                            ConnectionStatus.CONNECTED_HYBRID
+                        } else {
+                            ConnectionStatus.CONNECTED_BLUETOOTH
+                        }
                         connectedDeviceName.value = target.name ?: target.address
                         logEvent("RECONEXION_AUTO", "¡Reconexión automática exitosa con ${target.name}!")
-                        triggerServoMovement("Reconexión automática restablecida")
+                        triggerServoMovement(
+                            reason = "Reconexión automática restablecida",
+                            command = "SERVO_CONNECT",
+                            lcdTitle = "Bluetooth HC-05",
+                            lcdSubtitle = "BT Conectado OK",
+                            restoreDefaultLcd = false
+                        )
                         syncOfflineBufferedEvents()
                     }
                     reconnected = true
@@ -505,8 +728,8 @@ class BluetoothConnectionManager(context: Context) {
      * Simulación de respuesta de hardware para pruebas locales
      */
     private fun simulateArduinoActuatorResponse(cmd: String) {
-        when (cmd) {
-            "SERVO_OPEN" -> {
+        when {
+            cmd == "SERVO_OPEN" -> {
                 servoAngle.intValue = 180
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Dispensando..."
@@ -522,19 +745,45 @@ class BluetoothConnectionManager(context: Context) {
                     }
                 }
             }
-            "SERVO_IDLE" -> {
+            cmd == "SERVO_CONNECT" -> {
+                logEvent("ARDUINO_SIM", "LCD: BT Conectado OK | Servomotor activado.")
+            }
+            cmd == "WIFI_CONNECT" -> {
+                logEvent("ESP32_SIM", "LCD: WiFi Conectado | Servomotor activado.")
+            }
+            cmd.startsWith("USER_LOGIN:") -> {
+                val user = cmd.removePrefix("USER_LOGIN:")
+                logEvent("ARDUINO_SIM", "LCD muestra 'Bienvenido $user' | Servomotor activado.")
+            }
+            cmd.startsWith("SET_SENSITIVITY:") -> {
+                val valStr = cmd.removePrefix("SET_SENSITIVITY:")
+                logEvent("ARDUINO_SIM", "Sensibilidad actualizada a $valStr% en hardware y LCD.")
+            }
+            cmd == "EMIT_ALERT" -> {
+                logEvent("ARDUINO_SIM", "Sirena activa en 2 pines + servo izquierda (0°) + LCD Sesion Cerrada.")
+            }
+            cmd == "STOP_ALERT" -> {
+                logEvent("ARDUINO_SIM", "Sirena de 2 pines detenida.")
+            }
+            cmd == "SESSION_CLOSED" -> {
+                logEvent("ARDUINO_SIM", "Sesión cerrada: Servomotor a la izquierda (0°) y LCD actualizado.")
+            }
+            cmd.startsWith("SET_PIN:") -> {
+                logEvent("ARDUINO_SIM", "Estado de pin digital actualizado ($cmd).")
+            }
+            cmd == "SERVO_IDLE" -> {
                 servoAngle.intValue = 90
                 atmStateDescription.value = "Servomotor en reposo (90°)."
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Operacion Finalizada"
             }
-            "SERVO_ALERT" -> {
+            cmd == "SERVO_ALERT" -> {
                 servoAngle.intValue = 0
                 atmStateDescription.value = "Servomotor en alerta de seguridad (0°)."
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Alerta Seguridad"
             }
-            "LOCK_SYSTEM" -> {
+            cmd == "LOCK_SYSTEM" -> {
                 isAtmLocked.value = true
                 servoAngle.intValue = 0
                 failedAttemptsCount.intValue = 3
@@ -542,7 +791,11 @@ class BluetoothConnectionManager(context: Context) {
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "SISTEMA BLOQUEO"
             }
-            "RESET_SYSTEM" -> {
+            cmd == "RESET_SYSTEM" -> {
+                sirenJob?.cancel()
+                isSirenActive.value = false
+                pin1State.value = false
+                pin2State.value = false
                 isAtmLocked.value = false
                 failedAttemptsCount.intValue = 0
                 keypadEnteredPin.value = ""
@@ -552,7 +805,7 @@ class BluetoothConnectionManager(context: Context) {
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Inserte Tarjeta"
             }
-            "AUTH_WITHDRAW" -> {
+            cmd == "AUTH_WITHDRAW" -> {
                 servoAngle.intValue = 180
                 lcdLine1.value = "BANCO INACAP"
                 lcdLine2.value = "Retiro Movil OK"
@@ -566,17 +819,16 @@ class BluetoothConnectionManager(context: Context) {
                     }
                 }
             }
-            else -> {
-                if (cmd.startsWith("SERVO_ANGLE:")) {
-                    val angle = cmd.removePrefix("SERVO_ANGLE:").toIntOrNull() ?: 90
-                    servoAngle.intValue = angle
-                    atmStateDescription.value = "Servomotor ajustado a $angle° (Control Slider)."
-                    lcdLine1.value = "BANCO INACAP"
-                    lcdLine2.value = "Servo: $angle deg"
-                    logEvent("ARDUINO_SIM", "Servomotor SG90 giró a $angle° mediante Slider.")
-                } else if (cmd.startsWith("PING:")) {
-                    logEvent("ARDUINO_SIM", "Pong respuesta a trama ${cmd.removePrefix("PING:")}")
-                }
+            cmd.startsWith("SERVO_ANGLE:") -> {
+                val angle = cmd.removePrefix("SERVO_ANGLE:").toIntOrNull() ?: 90
+                servoAngle.intValue = angle
+                atmStateDescription.value = "Servomotor ajustado a $angle° (Control Slider)."
+                lcdLine1.value = "BANCO INACAP"
+                lcdLine2.value = "Servo: $angle deg"
+                logEvent("ARDUINO_SIM", "Servomotor SG90 giró a $angle° mediante Slider.")
+            }
+            cmd.startsWith("PING:") -> {
+                logEvent("ARDUINO_SIM", "Pong respuesta a trama ${cmd.removePrefix("PING:")}")
             }
         }
     }
@@ -621,6 +873,10 @@ class BluetoothConnectionManager(context: Context) {
     }
 
     fun resetAtmState() {
+        sirenJob?.cancel()
+        isSirenActive.value = false
+        pin1State.value = false
+        pin2State.value = false
         rfidCardUid.value = "Sin tarjeta"
         isCardPresent.value = false
         keypadEnteredPin.value = ""
@@ -643,45 +899,63 @@ class BluetoothConnectionManager(context: Context) {
 
     /**
      * Conexión Wi-Fi hacia ESP32 para el rol de Supervisor Remoto (Criterio 2.1.2.5).
-     * Establece comunicación socket TCP / HTTP con el microcontrolador ESP32.
+     * Establece comunicación socket TCP / HTTP con el microcontrolador ESP32 y lectura de /telemetry.
      */
     fun connectWifiEsp32(ip: String = "192.168.4.1", port: Int = 80) {
-        esp32IpAddress.value = ip.trim()
+        val cleanIp = ip.trim()
+        esp32IpAddress.value = cleanIp
         esp32Port.intValue = port
         connectionStatus.value = ConnectionStatus.CONNECTING
+        wifiPollingJob?.cancel()
 
         scope.launch {
             try {
-                // Prueba de socket real hacia el ESP32 Gateway
-                var connectedOk = false
+                var hardwareReachable = false
                 val startTime = System.currentTimeMillis()
 
                 try {
                     val testSocket = Socket()
-                    testSocket.connect(InetSocketAddress(ip.trim(), port), 2500)
+                    testSocket.connect(InetSocketAddress(cleanIp, port), 2000)
                     testSocket.close()
-                    connectedOk = true
-                } catch (e: Exception) {
-                    // Si el ESP32 no está conectado físicamente, habilitar el gateway simulado de ESP32
-                    connectedOk = true
+                    hardwareReachable = true
+                } catch (_: Exception) {
+                    // Si el ESP32 no está conectado físicamente, habilitar gateway simulado local
+                    hardwareReachable = false
                 }
 
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(12L)
 
                 withContext(Dispatchers.Main) {
                     isWifiConnected.value = true
+                    isEsp32HardwareReachable.value = hardwareReachable
                     if (socket?.isConnected == true) {
                         connectionStatus.value = ConnectionStatus.CONNECTED_HYBRID
                         connectedDeviceName.value = "HÍBRIDO (HC-05 + ESP32)"
                     } else {
                         connectionStatus.value = ConnectionStatus.CONNECTED_WIFI_ESP32
-                        connectedDeviceName.value = "ESP32-GATEWAY ($ip:$port)"
+                        connectedDeviceName.value = if (hardwareReachable) {
+                            "ESP32-GATEWAY ($cleanIp:$port)"
+                        } else {
+                            "ESP32-SIMULADO ($cleanIp:$port)"
+                        }
                     }
-                    val msg = "Enlace Wi-Fi ESP32 establecido con $ip:$port (RTT inicial: ${latency}ms)"
+                    val modeTag = if (hardwareReachable) "Hardware real" else "Modo simulado"
+                    val msg = "Enlace Wi-Fi ESP32 ($modeTag) con $cleanIp:$port (RTT inicial: ${latency}ms)"
                     logEvent("WIFI_ESP32", msg)
                     dbHelper.insertAudit("WIFI_LINK_UP", msg)
-                    // Requerimiento: una vez conectado el servomotor se tiene que mover
-                    triggerServoMovement("Conexión Wi-Fi ESP32 establecida")
+
+                    // Mostrar en LCD y mover servomotor al conectar por Wi-Fi ESP32
+                    triggerServoMovement(
+                        reason = "Conexión Wi-Fi ESP32 establecida",
+                        command = "WIFI_CONNECT",
+                        lcdTitle = "Wi-Fi ESP32",
+                        lcdSubtitle = "WiFi Conectado",
+                        restoreDefaultLcd = false
+                    )
+                }
+
+                if (hardwareReachable) {
+                    startEsp32TelemetryPolling(cleanIp, port)
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -692,8 +966,61 @@ class BluetoothConnectionManager(context: Context) {
         }
     }
 
+    /**
+     * Lectura continua de telemetría HTTP GET /telemetry desde el ESP32
+     * (RFID, Teclado Matricial, LCD, Servomotor, 2 Pines y Sensibilidad).
+     */
+    private fun startEsp32TelemetryPolling(ip: String, port: Int) {
+        wifiPollingJob?.cancel()
+        wifiPollingJob = scope.launch(Dispatchers.IO) {
+            while (isActive && isWifiConnected.value && isEsp32HardwareReachable.value) {
+                if (isRealtimeMonitoringActive.value) {
+                    try {
+                        val url = URL("http://$ip:$port/telemetry")
+                        val conn = url.openConnection() as HttpURLConnection
+                        conn.requestMethod = "GET"
+                        conn.connectTimeout = 1500
+                        conn.readTimeout = 1500
+                        if (conn.responseCode == 200) {
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            val json = JSONObject(body)
+                            withContext(Dispatchers.Main) {
+                                if (json.has("rfidCardUid")) rfidCardUid.value = json.getString("rfidCardUid")
+                                if (json.has("isCardPresent")) isCardPresent.value = json.getBoolean("isCardPresent")
+                                if (json.has("servoAngle")) servoAngle.intValue = json.getInt("servoAngle")
+                                if (json.has("isLocked")) isAtmLocked.value = json.getBoolean("isLocked")
+                                if (json.has("failedAttempts")) failedAttemptsCount.intValue = json.getInt("failedAttempts")
+                                if (json.has("keypadPin")) keypadEnteredPin.value = json.getString("keypadPin")
+                                if (json.has("pin1State")) {
+                                    lastHardwarePinsUpdateMs = System.currentTimeMillis()
+                                    pin1State.value = json.getBoolean("pin1State")
+                                }
+                                if (json.has("pin2State")) {
+                                    lastHardwarePinsUpdateMs = System.currentTimeMillis()
+                                    pin2State.value = json.getBoolean("pin2State")
+                                }
+                                if (json.has("sirenActive")) isSirenActive.value = json.getBoolean("sirenActive")
+                                if (json.has("sensitivity")) atmSensitivity.intValue = json.getInt("sensitivity")
+                                val espLcd1 = json.optString("lcdLine1", "")
+                                val espLcd2 = json.optString("lcdLine2", "")
+                                if (espLcd1.isNotBlank()) lcdLine1.value = espLcd1
+                                if (espLcd2.isNotBlank()) lcdLine2.value = espLcd2
+                            }
+                        }
+                        conn.disconnect()
+                    } catch (_: Exception) {
+                        // Reintento silencioso en el siguiente ciclo
+                    }
+                }
+                delay(800)
+            }
+        }
+    }
+
     fun disconnectWifi() {
+        wifiPollingJob?.cancel()
         isWifiConnected.value = false
+        isEsp32HardwareReachable.value = false
         if (socket?.isConnected == true) {
             connectionStatus.value = ConnectionStatus.CONNECTED_BLUETOOTH
             connectedDeviceName.value = "HC-05"

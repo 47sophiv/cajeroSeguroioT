@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -124,7 +126,13 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "VÍA HC-05",
+                        text = when (status) {
+                            ConnectionStatus.CONNECTED_HYBRID -> "HC-05 + ESP32"
+                            ConnectionStatus.CONNECTED_WIFI_ESP32 -> "VÍA ESP32 WI-FI"
+                            ConnectionStatus.CONNECTED_BLUETOOTH -> "VÍA HC-05 BT"
+                            ConnectionStatus.CONNECTED_SIMULATOR -> "SIMULADOR IOT"
+                            else -> "SIN ENLACE"
+                        },
                         color = Color(0xFF86EFAC),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace
@@ -288,6 +296,131 @@ fun SensorReadingScreen(btManager: BluetoothConnectionManager) {
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (digitFilled) BankPrimary else TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 4.5 Lectura en Tiempo Real de Servomotor, 2 Pines (Sirena) y Sensibilidad
+        val servoAngle = btManager.servoAngle.intValue
+        val pin1On = btManager.pin1State.value
+        val pin2On = btManager.pin2State.value
+        val sirenActive = btManager.isSirenActive.value
+        val sensitivity = btManager.atmSensitivity.intValue
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Lectura de Servomotor, 2 Pines y Sensibilidad",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Servomotor SG90:", style = MaterialTheme.typography.bodyMedium)
+                    val servoDesc = when (servoAngle) {
+                        0 -> "0° (Izquierda / Sesión Cerrada)"
+                        180 -> "180° (Derecha / Abierto)"
+                        else -> "$servoAngle° (Reposo / Centro)"
+                    }
+                    Text(
+                        text = servoDesc,
+                        fontWeight = FontWeight.Bold,
+                        color = if (servoAngle == 0) BankAlert else BankPrimary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Sensibilidad del Cajero:", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "$sensitivity%",
+                        fontWeight = FontWeight.Bold,
+                        color = BankAccentTeal
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = if (sirenActive) "2 Pines Digitales (SIRENA ACTIVA - Alternando):" else "2 Pines Digitales (Estado Actual):",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (sirenActive) BankAlert else TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = if (pin1On) Color(0xFFEF4444).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(if (pin1On) Color(0xFFEF4444) else Color.Gray)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Pin 1: ${if (pin1On) "ON" else "OFF"}",
+                                fontWeight = FontWeight.Bold,
+                                color = if (pin1On) Color(0xFFEF4444) else TextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = if (pin2On) Color(0xFF3B82F6).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(if (pin2On) Color(0xFF3B82F6) else Color.Gray)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Pin 2: ${if (pin2On) "ON" else "OFF"}",
+                                fontWeight = FontWeight.Bold,
+                                color = if (pin2On) Color(0xFF3B82F6) else TextSecondary,
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }

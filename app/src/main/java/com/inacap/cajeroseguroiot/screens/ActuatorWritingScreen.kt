@@ -1,8 +1,10 @@
 package com.inacap.cajeroseguroiot.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -11,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,10 +32,15 @@ import com.inacap.cajeroseguroiot.ui.theme.*
 fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
     val servoAngle = btManager.servoAngle.intValue
     val isLocked = btManager.isAtmLocked.value
+    val isSirenActive = btManager.isSirenActive.value
+    val pin1On = btManager.pin1State.value
+    val pin2On = btManager.pin2State.value
+    val sensitivity = btManager.atmSensitivity.intValue
 
     var withdrawAmount by remember { mutableStateOf("50000") }
     var customCommandText by remember { mutableStateOf("") }
     var sliderValue by remember { mutableFloatStateOf(servoAngle.toFloat()) }
+    var sensitivitySlider by remember { mutableFloatStateOf(sensitivity.toFloat()) }
     var selectedPresetRadio by remember { mutableStateOf("90") }
 
     // Sincronizar el slider si el ángulo cambia externamente
@@ -43,6 +51,10 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
             180 -> "180"
             else -> "90"
         }
+    }
+
+    LaunchedEffect(sensitivity) {
+        sensitivitySlider = sensitivity.toFloat()
     }
 
     Column(
@@ -63,6 +75,271 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 0. Réplica en vivo de Pantalla LCD 16x2 para confirmar mensajes en tiempo real
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(2.dp, Color(0xFF22C55E), RoundedCornerShape(12.dp)),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF064E3B))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "PANTALLA LCD 16x2 EN VIVO",
+                        color = Color(0xFF86EFAC),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "SERVO: ${servoAngle}°",
+                        color = Color(0xFF86EFAC),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = btManager.lcdLine1.value.padEnd(16, ' '),
+                    color = Color(0xFFF0FDF4),
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = btManager.lcdLine2.value.padEnd(16, ' '),
+                    color = Color(0xFFBBF7D0),
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 0.5 Botón de Emitir Alerta (Sirena con 2 Pines + Servo a la Izquierda 0° + Sesión Cerrada)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isSirenActive) BankAlert.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+            )
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Alerta de Sirena (2 Pines) y Cierre de Sesión",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSirenActive) BankAlert else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Al emitir alerta, los 2 pines parpadean alternadamente simulando una sirena y el servomotor gira a la izquierda (0°) indicando cierre de sesión.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Indicadores visuales de los 2 pines digitales
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = if (pin1On) Color(0xFFEF4444).copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(if (pin1On) Color(0xFFEF4444) else Color.Gray)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Pin 1 (${if (pin1On) "ON" else "OFF"})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = if (pin1On) Color(0xFFEF4444) else TextSecondary
+                                )
+                            }
+                            Switch(
+                                checked = pin1On,
+                                onCheckedChange = { btManager.togglePin(1, it) }
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = if (pin2On) Color(0xFF3B82F6).copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(if (pin2On) Color(0xFF3B82F6) else Color.Gray)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Pin 2 (${if (pin2On) "ON" else "OFF"})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = if (pin2On) Color(0xFF3B82F6) else TextSecondary
+                                )
+                            }
+                            Switch(
+                                checked = pin2On,
+                                onCheckedChange = { btManager.togglePin(2, it) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { btManager.emitAlert() },
+                        colors = ButtonDefaults.buttonColors(containerColor = BankAlert),
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "Emitir Alerta",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (isSirenActive) {
+                        OutlinedButton(
+                            onClick = { btManager.stopAlert() },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Detener Sirena")
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 0.8 Sensibilidad del Cajero (Actualiza LCD en tiempo real)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                val sensLabel = when {
+                    sensitivity <= 33 -> "Baja"
+                    sensitivity <= 66 -> "Media"
+                    else -> "Alta"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sensibilidad del Cajero",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = BankAccentTeal.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "$sensLabel ($sensitivity%)",
+                            color = BankAccentTeal,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+                Text(
+                    text = "Al modificar la sensibilidad, el mensaje se refleja en la pantalla LCD.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Slider(
+                    value = sensitivitySlider,
+                    onValueChange = { newValue ->
+                        sensitivitySlider = newValue
+                        btManager.updateAtmSensitivity(newValue.toInt())
+                    },
+                    valueRange = 0f..100f,
+                    steps = 9,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = BankAccentTeal,
+                        activeTrackColor = BankAccentTeal
+                    )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { btManager.updateAtmSensitivity(25) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Baja (25%)", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { btManager.updateAtmSensitivity(50) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Media (50%)", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { btManager.updateAtmSensitivity(85) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Alta (85%)", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -138,8 +415,8 @@ fun ActuatorWritingScreen(btManager: BluetoothConnectionManager) {
                     }
 
                     val (posLabel, posColor) = when (servoAngle) {
-                        180 -> Pair("ABIERTO (180°)", BankSuccess)
-                        0 -> Pair("ALERTA (0°)", BankAlert)
+                        180 -> Pair("DERECHA (180°)", BankSuccess)
+                        0 -> Pair("IZQUIERDA (0°)", BankAlert)
                         else -> Pair("REPOSO (90°)", BankPrimary)
                     }
 

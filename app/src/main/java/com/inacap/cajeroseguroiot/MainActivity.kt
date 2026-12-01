@@ -73,8 +73,10 @@ class MainActivity : ComponentActivity() {
                             currentUser = loggedUser,
                             onRequestPermissions = { checkAndRequestPermissions() },
                             onLogout = {
+                                btManager.notifySessionClosed()
                                 isLoggedInState.value = false
                                 btManager.disconnect()
+                                btManager.disconnectWifi()
                             }
                         )
                     }
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         btManager.disconnect()
+        btManager.disconnectWifi()
     }
 }
 

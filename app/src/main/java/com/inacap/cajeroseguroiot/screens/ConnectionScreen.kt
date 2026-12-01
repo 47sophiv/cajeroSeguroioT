@@ -2,6 +2,7 @@ package com.inacap.cajeroseguroiot.screens
 
 import android.annotation.SuppressLint
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,7 +138,57 @@ fun ConnectionScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Réplica en vivo de Pantalla LCD 16x2 para confirmar mensajes al conectar BT / Wi-Fi
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(2.dp, Color(0xFF22C55E), RoundedCornerShape(12.dp)),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF064E3B))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "DISPLAY LCD 16x2",
+                        color = Color(0xFF86EFAC),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "SERVO: ${btManager.servoAngle.intValue}°",
+                        color = Color(0xFF86EFAC),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = btManager.lcdLine1.value.padEnd(16, ' '),
+                    color = Color(0xFFF0FDF4),
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = btManager.lcdLine2.value.padEnd(16, ' '),
+                    color = Color(0xFFBBF7D0),
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // 2. Canal Wi-Fi ESP32 para Supervisor Remoto (Requerimiento docente estricto)
         Card(
@@ -169,7 +221,11 @@ fun ConnectionScreen(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = if (isWifi) "CONECTADO" else "STANDBY",
+                            text = when {
+                                isWifi && btManager.isEsp32HardwareReachable.value -> "ESP32 ACTIVO"
+                                isWifi -> "SIMULADO"
+                                else -> "STANDBY"
+                            },
                             color = if (isWifi) BankSuccess else BankAlert,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
