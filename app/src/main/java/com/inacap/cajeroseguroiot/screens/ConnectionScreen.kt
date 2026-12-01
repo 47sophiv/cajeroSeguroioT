@@ -113,6 +113,13 @@ fun ConnectionScreen(
                         ) {
                             Text("Desconectar Todo")
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = { btManager.simulateLinkDropAndReconnect() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Simular Caída", fontSize = 12.sp)
+                        }
                     } else {
                         Button(
                             onClick = {
@@ -253,7 +260,7 @@ fun ConnectionScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "SSID: ${btManager.esp32Ssid.value}",
+                        text = "SSID: ${btManager.esp32Ssid.value} | Puerto: ${btManager.esp32Port.intValue}",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )

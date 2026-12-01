@@ -1,17 +1,23 @@
 package com.inacap.cajeroseguroiot.bluetooth
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
 import com.inacap.cajeroseguroiot.database.AtmDatabaseHelper
 import com.inacap.cajeroseguroiot.security.Iso27400SecurityManager
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -108,10 +114,26 @@ class BluetoothConnectionManager(context: Context) {
     private var servoResetJob: Job? = null
     private var lastHardwarePinsUpdateMs: Long = 0L
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val writeMutex = Mutex()
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun refreshPairedDevices() {
         pairedDevices.clear()
+        if (!hasBluetoothConnectPermission()) {
+            logEvent("ERROR_BLUETOOTH", "Falta el permiso BLUETOOTH_CONNECT para listar dispositivos vinculados.")
+            return
+        }
         try {
             val bonded = bluetoothAdapter?.bondedDevices
             if (bonded != null) {
@@ -126,16 +148,25 @@ class BluetoothConnectionManager(context: Context) {
     private var isReconnecting = false
 
     /**
-     * Inicia conexión inalámbrica Bluetooth RFCOMM con el módulo HC-05.
-     * Incorpora reintentos robustos (Socket Inseguro -> Socket Seguro -> Reflection Canal 1)
-     * y límite de tiempo para evitar que se quede pegado en 'Conectando...'.
-     */
-    /**
      * Busca la placa ESP32 emparejada ("CajeroESP32") en bondedDevices y abre el BluetoothSocket
      * usando el UUID SPP estándar (00001101-0000-1000-8000-00805F9B34FB) en segundo plano.
      */
     @SuppressLint("MissingPermission")
     fun connectToEsp32Bluetooth(targetName: String = "CajeroESP32") {
+        val adapter = bluetoothAdapter
+        if (adapter == null) {
+            logEvent("ERROR_BT", "Este dispositivo no cuenta con adaptador Bluetooth.")
+            return
+        }
+        if (!adapter.isEnabled) {
+            logEvent("ERROR_BT", "El Bluetooth está desactivado. Enciéndelo para conectar a $targetName.")
+            return
+        }
+        if (!hasBluetoothConnectPermission()) {
+            logEvent("ERROR_BT", "Permiso BLUETOOTH_CONNECT requerido para conectar a $targetName.")
+            return
+        }
+
         refreshPairedDevices()
         val espDevice = pairedDevices.firstOrNull {
             it.name?.equals(targetName, ignoreCase = true) == true
@@ -161,9 +192,18 @@ class BluetoothConnectionManager(context: Context) {
     fun sendRawBluetoothCommand(rawData: String) {
         val payload = if (rawData.endsWith("\n")) rawData else "$rawData\n"
         scope.launch(Dispatchers.IO) {
+            val out = outputStream
+            if (out == null || socket?.isConnected != true) {
+                withContext(Dispatchers.Main) {
+                    logEvent("ERROR_TX", "No hay conexión Bluetooth SPP activa para enviar '${rawData.trim()}'.")
+                }
+                return@launch
+            }
             try {
-                outputStream?.write(payload.toByteArray(Charsets.US_ASCII))
-                outputStream?.flush()
+                writeMutex.withLock {
+                    out.write(payload.toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                }
                 withContext(Dispatchers.Main) {
                     logEvent("TX_BT_RAW", "Enviado por Bluetooth SPP: ${rawData.trim()}", isActuatorCommand = true)
                 }
@@ -174,50 +214,81 @@ class BluetoothConnectionManager(context: Context) {
             }
         }
     }
+
+    /**
+     * Inicia conexión inalámbrica Bluetooth RFCOMM con el dispositivo SPP seleccionado.
+     * Incorpora reintentos (Socket Seguro -> Socket Inseguro -> Reflection Canal 1)
+     * y cancelación efectiva por tiempo límite sin bloquear el hilo principal.
+     */
     @SuppressLint("MissingPermission")
     fun connectToDevice(device: BluetoothDevice) {
+        if (!hasBluetoothConnectPermission()) {
+            logEvent("ERROR_BT", "Permiso BLUETOOTH_CONNECT no concedido.")
+            return
+        }
         lastConnectedDevice = device
         disconnect()
+        val displayName = try {
+            device.name ?: device.address
+        } catch (_: SecurityException) {
+            device.address
+        }
         connectionStatus.value = ConnectionStatus.CONNECTING
-        connectedDeviceName.value = device.name ?: device.address
+        connectedDeviceName.value = displayName
 
         workerJob = scope.launch(Dispatchers.IO) {
+            var pendingSocket: BluetoothSocket? = null
+            var timedOut = false
+            val timeoutGuard = launch {
+                delay(8.seconds)
+                timedOut = true
+                try { pendingSocket?.close() } catch (_: Exception) {}
+            }
+
             try {
                 bluetoothAdapter?.cancelDiscovery()
 
-                // Intento de conexión con límite de tiempo de 8 segundos
-                val clientSocket: BluetoothSocket = withTimeout(8.seconds) {
-                    var s: BluetoothSocket? = null
+                var s: BluetoothSocket? = null
 
-                    // Intento 1: Socket Seguro SPP estándar (00001101-0000-1000-8000-00805F9B34FB)
+                // Intento 1: Socket Seguro SPP estándar (00001101-0000-1000-8000-00805F9B34FB)
+                if (!timedOut) {
                     try {
                         s = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                        pendingSocket = s
                         s.connect()
                     } catch (_: Exception) {
                         try { s?.close() } catch (_: Exception) {}
+                        pendingSocket = null
                         s = null
                     }
-
-                    // Intento 2: Socket Inseguro SPP (Fallback para módulos HC-05)
-                    if (s == null) {
-                        try {
-                            s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                            s.connect()
-                        } catch (_: Exception) {
-                            try { s?.close() } catch (_: Exception) {}
-                            s = null
-                        }
-                    }
-
-                    // Intento 3: Fallback de bajo nivel por Reflection (Canal RFCOMM 1 del HC-05)
-                    if (s == null) {
-                        val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                        s = m.invoke(device, 1) as BluetoothSocket
-                        s.connect()
-                    }
-
-                    s
                 }
+
+                // Intento 2: Socket Inseguro SPP (Fallback para módulos HC-05 / ESP32)
+                if (s == null && !timedOut) {
+                    try {
+                        s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                        pendingSocket = s
+                        s.connect()
+                    } catch (_: Exception) {
+                        try { s?.close() } catch (_: Exception) {}
+                        pendingSocket = null
+                        s = null
+                    }
+                }
+
+                // Intento 3: Fallback de bajo nivel por Reflection (Canal RFCOMM 1)
+                if (s == null && !timedOut) {
+                    val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    s = m.invoke(device, 1) as BluetoothSocket
+                    pendingSocket = s
+                    s.connect()
+                }
+
+                timeoutGuard.cancel()
+                val clientSocket = s ?: throw IOException(
+                    if (timedOut) "Tiempo de conexión agotado (8s)" else "No se pudo abrir socket RFCOMM"
+                )
+                pendingSocket = null
 
                 socket = clientSocket
                 inputStream = clientSocket.inputStream
@@ -229,29 +300,31 @@ class BluetoothConnectionManager(context: Context) {
                     } else {
                         ConnectionStatus.CONNECTED_BLUETOOTH
                     }
-                    logEvent("CONEXION_BT", "¡Conectado exitosamente a ${device.name}!")
-                    // Mostrar en LCD y mover servomotor al conectar por Bluetooth HC-05
+                    logEvent("CONEXION_BT", "¡Conectado exitosamente a $displayName!")
+                    // Mostrar en LCD y mover servomotor al conectar por Bluetooth
                     triggerServoMovement(
-                        reason = "Conexión Bluetooth HC-05 establecida",
+                        reason = "Conexión Bluetooth SPP establecida",
                         command = "SERVO_CONNECT",
-                        lcdTitle = "Bluetooth HC-05",
+                        lcdTitle = "Bluetooth SPP",
                         lcdSubtitle = "BT Conectado OK",
                         restoreDefaultLcd = false
                     )
                 }
 
-                // Hilo de lectura continua de telemetría de sensores
+                // Lectura continua de telemetría de sensores en Dispatchers.IO
                 listenForIncomingData()
 
-            } catch (_: TimeoutCancellationException) {
-                withContext(Dispatchers.Main) {
-                    disconnect()
-                    logEvent("ERROR_BT", "Tiempo agotado (8s). Verifique que el HC-05 esté encendido y emparejado con PIN 1234 en los Ajustes de Bluetooth del celular.")
-                }
             } catch (e: Exception) {
+                timeoutGuard.cancel()
+                try { pendingSocket?.close() } catch (_: Exception) {}
                 withContext(Dispatchers.Main) {
                     disconnect()
-                    logEvent("ERROR_BT", "No se pudo conectar a ${device.name}: ${e.message}")
+                    val detail = if (timedOut) {
+                        "Tiempo agotado (8s). Verifique que $displayName esté encendido y emparejado en Ajustes de Bluetooth."
+                    } else {
+                        "No se pudo conectar a $displayName: ${e.message}"
+                    }
+                    logEvent("ERROR_BT", detail)
                 }
             }
         }
@@ -274,6 +347,28 @@ class BluetoothConnectionManager(context: Context) {
             lcdSubtitle = "BT Conectado OK",
             restoreDefaultLcd = false
         )
+        syncOfflineBufferedEvents()
+    }
+
+    /**
+     * Simula una caída de enlace HC-05 y ejecuta la reconexión automática (Intento 1 de 3 -> Éxito).
+     */
+    fun simulateLinkDropAndReconnect() {
+        scope.launch {
+            withContext(Dispatchers.Main) {
+                logEvent("DESCONEXION_BT", "Pérdida de enlace detectada con HC-05.")
+                connectionStatus.value = ConnectionStatus.CONNECTING
+                logEvent("RECONEXION_AUTO", "Iniciando reconexión automática con HC-05 (Intento 1 de 3)...")
+            }
+            delay(1200)
+            withContext(Dispatchers.Main) {
+                connectionStatus.value = ConnectionStatus.CONNECTED_SIMULATOR
+                connectedDeviceName.value = "Simulador IoT ESP32 (Wi-Fi / HC-05)"
+                logEvent("RECONEXION_AUTO", "¡Reconexión exitosa con HC-05!")
+                dbHelper.insertAudit("AUTO_RECONNECT", "Reconexión automática exitosa tras caída simulada de enlace HC-05.")
+                syncOfflineBufferedEvents()
+            }
+        }
     }
 
     fun disconnect() {
@@ -302,12 +397,17 @@ class BluetoothConnectionManager(context: Context) {
         val buffer = ByteArray(1024)
         val sb = StringBuilder()
 
-        while (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH ||
-               connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID) {
+        while (currentCoroutineContext().isActive &&
+               socket?.isConnected == true &&
+               (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH ||
+                connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID)) {
             try {
                 val bytes = inputStream?.read(buffer) ?: -1
+                if (bytes == -1) {
+                    throw IOException("Flujo Bluetooth cerrado por el dispositivo remoto")
+                }
                 if (bytes > 0) {
-                    val readStr = String(buffer, 0, bytes)
+                    val readStr = String(buffer, 0, bytes, Charsets.UTF_8)
                     sb.append(readStr)
                     var newlineIndex = sb.indexOf("\n")
                     while (newlineIndex != -1) {
@@ -322,8 +422,9 @@ class BluetoothConnectionManager(context: Context) {
                     }
                 }
             } catch (e: IOException) {
+                if (!currentCoroutineContext().isActive) break
                 withContext(Dispatchers.Main) {
-                    logEvent("DESCONEXION_BT", "Pérdida de enlace con HC-05: ${e.message}")
+                    logEvent("DESCONEXION_BT", "Pérdida de enlace Bluetooth: ${e.message}")
                     disconnect()
                     // Mecanismo de Reconexión Automática (Criterio 3.1.1.3)
                     attemptAutoReconnect()
@@ -436,6 +537,9 @@ class BluetoothConnectionManager(context: Context) {
                 if (lines.size > 1) {
                     lcdLine2.value = lines[1]
                 }
+            }
+            rawMessage.startsWith("SENS:ATM:RESET") -> {
+                resetAtmState()
             }
         }
     }
@@ -620,12 +724,16 @@ class BluetoothConnectionManager(context: Context) {
         val secureFrame = Iso27400SecurityManager.buildSecureFrame(command)
         logEvent("TX_ACTUADOR", "Enviando comando: $command", isActuatorCommand = true)
 
-        // Transmisión por Bluetooth HC-05
+        // Transmisión por Bluetooth SPP (CajeroESP32 / HC-05)
         if (connectionStatus.value == ConnectionStatus.CONNECTED_BLUETOOTH || connectionStatus.value == ConnectionStatus.CONNECTED_HYBRID) {
             scope.launch(Dispatchers.IO) {
+                val out = outputStream
+                if (out == null || socket?.isConnected != true) return@launch
                 try {
-                    outputStream?.write(secureFrame.toByteArray(Charsets.US_ASCII))
-                    outputStream?.flush()
+                    writeMutex.withLock {
+                        out.write(secureFrame.toByteArray(Charsets.US_ASCII))
+                        out.flush()
+                    }
                 } catch (e: IOException) {
                     withContext(Dispatchers.Main) {
                         logEvent("ERROR_TX", "Fallo al transmitir comando al actuador por BT: ${e.message}")
