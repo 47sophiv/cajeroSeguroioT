@@ -3,16 +3,29 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Permisos Bluetooth para Android 11 y versiones anteriores -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
 
-    <!-- Permisos Bluetooth para Android 12+ (API 31+) -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+        <!-- Permisos para Android 11 (API 30) o inferior -->
+        <uses-permission
+            android:name="android.permission.BLUETOOTH"
+            android:maxSdkVersion="30" />
+        <uses-permission
+            android:name="android.permission.BLUETOOTH_ADMIN"
+            android:maxSdkVersion="30" />
+        <uses-permission
+            android:name="android.permission.ACCESS_COARSE_LOCATION"
+            android:maxSdkVersion="30" />
+        <uses-permission
+            android:name="android.permission.ACCESS_FINE_LOCATION"
+            android:maxSdkVersion="30" />
+
+        <!-- Permisos para Android 12 (API 31) o superior -->
+        <uses-permission
+            android:name="android.permission.BLUETOOTH_CONNECT"
+            tools:targetApi="31" />
+        <uses-permission
+            android:name="android.permission.BLUETOOTH_SCAN"
+            tools:targetApi="31"
+            android:usesPermissionFlags="neverForLocation" />
 
     <!-- Permisos de Red y Wi-Fi para comunicación con ESP32 Gateway -->
     <uses-permission android:name="android.permission.INTERNET" />
