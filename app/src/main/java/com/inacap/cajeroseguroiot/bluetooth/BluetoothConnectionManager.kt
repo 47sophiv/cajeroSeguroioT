@@ -130,6 +130,50 @@ class BluetoothConnectionManager(context: Context) {
      * Incorpora reintentos robustos (Socket Inseguro -> Socket Seguro -> Reflection Canal 1)
      * y límite de tiempo para evitar que se quede pegado en 'Conectando...'.
      */
+    /**
+     * Busca la placa ESP32 emparejada ("CajeroESP32") en bondedDevices y abre el BluetoothSocket
+     * usando el UUID SPP estándar (00001101-0000-1000-8000-00805F9B34FB) en segundo plano.
+     */
+    @SuppressLint("MissingPermission")
+    fun connectToEsp32Bluetooth(targetName: String = "CajeroESP32") {
+        refreshPairedDevices()
+        val espDevice = pairedDevices.firstOrNull {
+            it.name?.equals(targetName, ignoreCase = true) == true
+        } ?: pairedDevices.firstOrNull {
+            it.name?.contains("ESP32", ignoreCase = true) == true ||
+            it.name?.contains("HC-05", ignoreCase = true) == true
+        }
+
+        if (espDevice == null) {
+            logEvent(
+                "ERROR_BT",
+                "No se encontró '$targetName' en dispositivos vinculados. Empareja 'CajeroESP32' en Ajustes de Bluetooth."
+            )
+            return
+        }
+
+        connectToDevice(espDevice)
+    }
+
+    /**
+     * Envía un texto directo (por ejemplo "1\n") por socket.outputStream en Dispatchers.IO.
+     */
+    fun sendRawBluetoothCommand(rawData: String) {
+        val payload = if (rawData.endsWith("\n")) rawData else "$rawData\n"
+        scope.launch(Dispatchers.IO) {
+            try {
+                outputStream?.write(payload.toByteArray(Charsets.US_ASCII))
+                outputStream?.flush()
+                withContext(Dispatchers.Main) {
+                    logEvent("TX_BT_RAW", "Enviado por Bluetooth SPP: ${rawData.trim()}", isActuatorCommand = true)
+                }
+            } catch (e: IOException) {
+                withContext(Dispatchers.Main) {
+                    logEvent("ERROR_TX", "Error enviando dato SPP: ${e.message}")
+                }
+            }
+        }
+    }
     @SuppressLint("MissingPermission")
     fun connectToDevice(device: BluetoothDevice) {
         lastConnectedDevice = device
@@ -145,19 +189,19 @@ class BluetoothConnectionManager(context: Context) {
                 val clientSocket: BluetoothSocket = withTimeout(8.seconds) {
                     var s: BluetoothSocket? = null
 
-                    // Intento 1: Socket Inseguro SPP (Mayor compatibilidad con Android moderno)
+                    // Intento 1: Socket Seguro SPP estándar (00001101-0000-1000-8000-00805F9B34FB)
                     try {
-                        s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                        s = device.createRfcommSocketToServiceRecord(SPP_UUID)
                         s.connect()
                     } catch (_: Exception) {
                         try { s?.close() } catch (_: Exception) {}
                         s = null
                     }
 
-                    // Intento 2: Socket Seguro SPP estándar
+                    // Intento 2: Socket Inseguro SPP (Fallback para módulos HC-05)
                     if (s == null) {
                         try {
-                            s = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                            s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
                             s.connect()
                         } catch (_: Exception) {
                             try { s?.close() } catch (_: Exception) {}

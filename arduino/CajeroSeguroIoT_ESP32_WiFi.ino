@@ -27,12 +27,17 @@
 #include <SPI.h>
 #include <MFRC522.h>
 #include <LiquidCrystal.h>
+#include "BluetoothSerial.h"
 
 // ===================== CONFIGURACIÓN DE PINES ESP32 =====================
 // Wi-Fi AP del ESP32
 const char* AP_SSID = "ESP32_CAJERO_GATEWAY";
 const char* AP_PASS = "InacapIot2026";
 WebServer server(80);
+
+// Bluetooth Clásico SPP integrado en ESP32
+BluetoothSerial SerialBT;
+String bufferBT = "";
 
 // Bluetooth HC-05 conectado a Serial2 del ESP32
 #define HC05_RX_PIN 16
@@ -112,8 +117,9 @@ void moverServoESP32(int grados) {
 }
 
 void enviarTelemetria(String msg) {
-  Serial2.println(msg); // Envía por HC-05
-  Serial.println(msg);  // Envía por USB
+  SerialBT.println(msg); // Envía por Bluetooth ESP32 (CajeroESP32)
+  Serial2.println(msg);  // Envía por HC-05
+  Serial.println(msg);   // Envía por USB
 }
 
 void mostrarLcd2Lineas(String l1, String l2) {
@@ -301,6 +307,18 @@ String aplicarAccion(String action) {
 
 void procesarTramaBluetooth(String trama) {
   trama.trim();
+  Serial.print("Dato recibido por Bluetooth: ");
+  Serial.println(trama);
+  if (trama == "1") {
+    String r = aplicarAccion("SERVO_OPEN");
+    SerialBT.println(r);
+    return;
+  }
+  if (trama == "0") {
+    String r = aplicarAccion("SERVO_IDLE");
+    SerialBT.println(r);
+    return;
+  }
   String cmd = trama;
   if (trama.startsWith("$CMD:")) {
     int hashIndex = trama.indexOf('#');
@@ -310,7 +328,8 @@ void procesarTramaBluetooth(String trama) {
   } else if (trama.startsWith("CMD:")) {
     cmd = trama.substring(4);
   }
-  aplicarAccion(cmd);
+  String resp = aplicarAccion(cmd);
+  SerialBT.println(resp);
 }
 
 // ===================== ENDPOINTS HTTP WI-FI =====================
@@ -464,6 +483,10 @@ char leerTecladoMatricial() {
 // ===================== SETUP Y LOOP =====================
 void setup() {
   Serial.begin(115200);
+  // Bluetooth Clásico SPP nativo del ESP32 (anuncia servicio como CajeroESP32)
+  SerialBT.begin("CajeroESP32");
+  Serial.println("Bluetooth ESP32 iniciado como: CajeroESP32");
+
   // Bluetooth HC-05 en UART2 del ESP32
   Serial2.begin(9600, SERIAL_8N1, HC05_RX_PIN, HC05_TX_PIN);
 
@@ -523,7 +546,20 @@ void setup() {
 void loop() {
   server.handleClient();
 
-  // 1. Leer órdenes inalámbricas desde HC-05 (Serial2 del ESP32)
+  // 1A. Leer órdenes inalámbricas por Bluetooth Clásico ESP32 (BluetoothSerial)
+  while (SerialBT.available()) {
+    char c = (char)SerialBT.read();
+    if (c == '\n' || c == '\r') {
+      if (bufferBT.length() > 0) {
+        procesarTramaBluetooth(bufferBT);
+        bufferBT = "";
+      }
+    } else {
+      bufferBT += c;
+    }
+  }
+
+  // 1B. Leer órdenes inalámbricas desde HC-05 (Serial2 del ESP32)
   while (Serial2.available()) {
     char c = Serial2.read();
     if (c == '\n' || c == '\r') {

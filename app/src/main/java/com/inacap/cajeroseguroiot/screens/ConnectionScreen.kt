@@ -306,6 +306,20 @@ fun ConnectionScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        Button(
+            onClick = {
+                onRequestPermissions()
+                btManager.connectToEsp32Bluetooth("CajeroESP32")
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = BankPrimary),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text("Conectar directo a CajeroESP32 (Bluetooth SPP)")
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         if (btManager.pairedDevices.isEmpty()) {
             Card(
                 modifier = Modifier
